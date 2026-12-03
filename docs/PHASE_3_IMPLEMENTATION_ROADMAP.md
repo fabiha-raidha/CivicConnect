@@ -27,7 +27,12 @@ Based on a direct inspection of the codebase (`backend/src/`, `frontend/`, `data
   * `backend/tests/migrate.test.js` (14/14 passing against `SimulatedPgClient`).
 
 ### 1.2 Partially Implemented
-* **Frontend Portals:** `frontend/login.html`, `frontend/register.html` (note: `register.html` currently has a JS syntax bug flagged in `DEVELOPMENT_STATUS.md` that must be fixed before live use), and role shells (`citizen/index.html`, `bwa/index.html`, `dncc/index.html`, `admin/index.html`) exist, but contain no live domain workflows.
+* **Frontend Portals:** `frontend/login.html`, `frontend/register.html`, and role shells (`citizen/index.html`, `bwa/index.html`, `dncc/index.html`, `admin/index.html`) exist, but contain no live domain workflows.
+  * **Registration Status (`frontend/register.html`):**
+    * *Syntax correction:* Reported complete (unmatched `else` branch corrected).
+    * *JavaScript syntax verification:* Pending confirmation.
+    * *Authentication test verification:* Pending confirmation.
+    * *Live Supabase registration:* Not yet verified.
 * **DNCC Assignment Harness:** `PATCH /api/auth/test/complaints/:id/dncc-resolve` in `auth.routes.js` is an authorization test harness only; it does not update report statuses or write history.
 
 ### 1.3 Unimplemented (Phase 3 Scope)
@@ -35,8 +40,13 @@ Based on a direct inspection of the codebase (`backend/src/`, `frontend/`, `data
 * Server-side Bashundhara R/A geographic polygon validation (`enforceGeoRestriction` is currently `false` / `Pending`).
 * Live Supabase PostgreSQL connection and migration execution.
 
-### 1.4 Database Readiness
-The existing 20-table schema (`001`–`003`) **already supports** all 13 functional modules. No major table additions are required, though minor indexes or seed data (e.g., initial `emergency_resources` records) can be added incrementally if needed.
+### 1.4 Database Readiness & Gap Analysis
+Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `002_security_refinements.sql`, `003_seed_data.sql`, and `database/schema.sql`, the 20-table schema covers the core entities for all 13 modules, **but has specific gaps that may require a `004_phase3_refinements.sql` migration**:
+* **F01 & F11 (`report_images`, `incident_images`):** Currently store `image_url` and `storage_path`, but lack `uploaded_by_user_id`, `mime_type`, and `file_size_bytes` if metadata auditing is desired in PostgreSQL.
+* **F07 (`report_support`):** `UNIQUE(report_id, user_id)` is present. No `support_count` column exists on `reports` (must use `COUNT(*)` or add a cached column).
+* **F08 (`notifications`):** Has `is_read` boolean, but lacks `read_at TIMESTAMPTZ` if read timestamps are needed.
+* **F13 (`emergency_resources`):** Schema and `002` audit columns (`created_by_user_id`, `verified_by_user_id`, `verification_status`, `last_inspected_at`) are present, **but `003_seed_data.sql` seeds 0 rows** for `emergency_resources`. Initial verified records must be seeded or created by an admin.
+* **Geographic Enforcement:** `enforceGeoRestriction` is `false` (`Pending`). No polygon table/column is needed if validated in backend config, but an approved Bashundhara R/A polygon is required before production.
 
 ---
 
@@ -50,7 +60,11 @@ The existing 20-table schema (`001`–`003`) **already supports** all 13 functio
 * **Backend:** `POST /api/reports`, `GET /api/categories`, `report.controller.js`, `report.routes.js`, image upload validator/service (Supabase Storage).
 * **Database Tables:** `reports`, `report_images`, `categories`, `report_status_history`, `audit_logs`.
 * **Authorization:** `CITIZEN` (or any authenticated user) to submit; `user_id` derived strictly from verified JWT.
-* **Validation & Security:** Validate coordinates (`-90..90`, `-180..180`), block enum, category existence, image MIME type & size ($\le 5\text{MB}$), and sanitize text. Geographic polygon check when enabled.
+* **Validation & Security:**
+  * Validate coordinates (`-90..90`, `-180..180`), block enum, category existence, and sanitize text.
+  * **Geographic Restriction:** Kept explicitly `Pending` (`enforceGeoRestriction: false`) during development/testing until an approved Bashundhara R/A polygon is provided; do not claim out-of-area reports are blocked.
+  * **Image Upload Security:** Server-side file size ($\le 5\text{MB}$) and MIME-type validation, magic-byte/content inspection (e.g., verifying JPEG/PNG/WebP headers), Supabase Storage bucket policies, private evidence access via signed URLs or authorized proxy, and zero service-role keys or DB credentials in frontend code.
+  * **Authorization:** Verify `req.user.id` from JWT for uploads and enforce ownership/authority checks for private evidence retrieval.
 * **Key Tests:** Valid submission returns 201 + tracking code; invalid coordinates/file types rejected (400); unauthenticated rejected (401).
 * **Dependencies:** Phase 2 Auth/DB.
 
@@ -166,7 +180,7 @@ The existing 20-table schema (`001`–`003`) **already supports** all 13 functio
 * **Backend:** `POST /api/incidents`, `GET /api/incidents`, `PATCH /api/incidents/:id/verify`.
 * **Database Tables:** `incidents`, `incident_images`, `audit_logs`.
 * **Authorization:** Citizens submit; `BWA_ADMIN` / `PLATFORM_ADMIN` verify.
-* **Validation & Security:** Coordinate validation, severity enum, mandatory 999 disclaimer in UI.
+* **Validation & Security:** Coordinate validation, severity enum, mandatory 999 disclaimer in UI, and full image upload security (server-side size/type & magic-byte validation, Supabase Storage bucket policies, authorized evidence access, and no privileged keys in frontend code).
 * **Key Tests:** Incident created; only authorized roles can verify.
 * **Dependencies:** Phase 2 Auth/DB.
 
@@ -211,15 +225,28 @@ The existing 20-table schema (`001`–`003`) **already supports** all 13 functio
 ## 4. Milestone-Based Development Roadmap
 
 ### Milestone 1: Core Issue Submission & Personal Tracking
-* **Objective:** Enable citizens to submit geo-tagged civic reports with photos and view their own submissions.
+* **Objective:** Enable citizens to submit geo-tagged civic reports and view their own submissions end-to-end.
 * **Features Included:** F01, F10 (partial: "My Reports").
-* **Frontend Deliverables:** Citizen report submission form, image preview, Leaflet pin picker, "My Reports" list in `citizen/index.html`.
-* **Backend Deliverables:** `report.routes.js`, `report.controller.js`, `report.validator.js`, Supabase Storage upload helper.
-* **Database Changes:** None (uses `reports`, `report_images`, `categories`, `report_status_history`).
+* **Required for First Working Demo vs. Deferred:**
+  * *Required:* Login, `GET /api/categories`, `POST /api/reports` (with JWT-derived `user_id`, unique tracking code, PostgreSQL persistence), `GET /api/reports/my`, ownership isolation.
+  * *Can be deferred to M1.1 / M2:* Image uploads (if included in M1, must enforce full magic-byte, size/type, bucket policy, and auth checks); map pin-picker (can start with numeric lat/lng inputs).
+* **Frontend Deliverables:** Citizen report submission form, "My Reports" list in `citizen/index.html`.
+* **Backend Deliverables:** `report.routes.js`, `report.controller.js`, `report.validator.js`, and (when image upload is enabled) magic-byte validator + Supabase Storage helper.
+* **Database Changes:** None for core M1 (`reports`, `categories`, `report_status_history`); optional `004` migration if storing image metadata (`mime_type`, `file_size_bytes`).
 * **API Endpoints:** `GET /api/categories`, `POST /api/reports`, `GET /api/reports/my`, `GET /api/reports/:trackingCode`.
-* **Required Tests:** Report creation, tracking code uniqueness, image/coordinate validation, auth checks.
-* **Acceptance Criteria:** Citizen logs in, submits a report, sees it persisted in PostgreSQL, and views it under "My Reports".
-* **Dependencies:** Live Supabase setup & `register.html` fix.
+* **Required Tests:** Report creation, tracking code uniqueness, coordinate/input validation, JWT user derivation, cross-citizen isolation (403/404), and image security tests (if included).
+* **Acceptance Criteria:**
+  1. A citizen can log in.
+  2. The citizen can retrieve available report categories.
+  3. The citizen can submit a report with validated information.
+  4. The backend derives the user ID from the verified JWT.
+  5. The backend generates a unique tracking code.
+  6. The report is persisted in PostgreSQL.
+  7. The citizen can view the report in My Reports.
+  8. A different citizen cannot access private report information.
+  9. Image uploads, if included, follow all server-side size, type, magic-byte, bucket policy, and authorization requirements.
+* **Note on Geographic Restriction:** Milestone 1 is developed and tested with `enforceGeoRestriction: false` (validating only standard `-90..90` / `-180..180` ranges). Out-of-area blocking is **not** claimed until the approved Bashundhara R/A polygon is configured prior to production.
+* **Dependencies:** Live Supabase setup & `register.html` verification.
 * **Estimated Complexity:** Medium.
 
 ### Milestone 2: Geospatial Discovery & Search/Filtering
@@ -270,15 +297,16 @@ The existing 20-table schema (`001`–`003`) **already supports** all 13 functio
 * **Dependencies:** Milestone 2.
 * **Estimated Complexity:** Medium.
 
-### Milestone 6: Analytics & Geographic Boundary Enforcement
-* **Objective:** Provide authority performance analytics and enforce the approved Bashundhara R/A polygon server-side.
-* **Features Included:** F09, Server-Side Geo-Polygon Enforcement.
+### Milestone 6: Analytics & Production Readiness
+* **Objective:** Provide authority performance analytics and finalize production prerequisites.
+* **Features Included:** F09.
+* **Note on Geographic Enforcement:** Server-side Bashundhara R/A polygon enforcement is a **mandatory prerequisite for public production deployment**, not merely a Milestone 6 feature. It remains `Pending` until an approved polygon is supplied.
 * **Frontend Deliverables:** Chart.js dashboards in `bwa/index.html`, `dncc/index.html`, and `admin/index.html`.
 * **Backend Deliverables:** `analytics.controller.js`, point-in-polygon validator (`backend/src/validators/geo.validator.js`).
 * **Database Changes:** None.
 * **API Endpoints:** `GET /api/analytics/summary`.
 * **Required Tests:** Aggregate accuracy, authority scoping, point-in-polygon accept/reject tests.
-* **Acceptance Criteria:** Charts render live metrics; out-of-bounds coordinates are rejected server-side.
+* **Acceptance Criteria:** Charts render live metrics; out-of-bounds coordinates are rejected server-side once the approved polygon is configured.
 * **Dependencies:** Milestones 1–5 + Approved Bashundhara R/A Polygon.
 * **Estimated Complexity:** Medium.
 
@@ -314,8 +342,13 @@ The existing 20-table schema (`001`–`003`) **already supports** all 13 functio
 ## 7. Security & RBAC Considerations
 
 * **Zero-Trust Auth:** Every protected route uses `authenticateJWT` (asymmetric JWKS via `jose`).
-* **Authority Separation:** `BWA_ADMIN` and `DNCC_OFFICER` are strictly isolated via `requireAuthority` and database-level triggers (`trg_check_user_role_authority`).
-* **Data Sanitization & Parameterization:** All SQL queries use `$1, $2` parameters; all user text inputs sanitized; image uploads validated by MIME type and size.
+* **Role & Authority Policy:**
+  * `BWA_ADMIN`: BWA operational authority only.
+  * `DNCC_OFFICER`: DNCC operational authority only.
+  * `CITIZEN`: Citizen functionality only.
+  * `PLATFORM_ADMIN`: Platform-level administration and system oversight only. Must **not** automatically bypass BWA/DNCC authority restrictions or perform municipal operational decisions.
+  * **Required Middleware Change:** In `backend/src/middleware/auth.js` (`requireAuthority`, lines 201–204), remove the `if (req.user.role === 'PLATFORM_ADMIN') return next();` bypass so `PLATFORM_ADMIN` cannot execute BWA/DNCC operational routes.
+* **Data Sanitization & Parameterization:** All SQL queries use `$1, $2` parameters; all user text inputs sanitized; image uploads validated by MIME type, magic bytes, and size.
 * **Internal Notes Protection:** Queries for `comments` must filter `WHERE is_internal_note = FALSE` when the requester is `CITIZEN` or unauthenticated.
 * **Audit Trail:** All moderation, assignment, status, and hazard-zone actions write to `audit_logs`.
 
