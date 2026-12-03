@@ -18,6 +18,23 @@ function setCustomJWKSResolver(resolver) {
   customJWKSResolver = resolver;
 }
 
+class TokenVerificationError extends Error {
+  constructor(cause) {
+    super('Token verification failed');
+    this.name = 'TokenVerificationError';
+    this.cause = cause;
+  }
+}
+
+function logAuthenticationFailure(err) {
+  const diagnostic = err instanceof TokenVerificationError ? err.cause : err;
+  console.error('[AUTHENTICATION FAILURE]', {
+    name: diagnostic?.name || 'Error',
+    code: diagnostic?.code,
+    message: diagnostic?.message || String(diagnostic)
+  });
+}
+
 /**
  * Core JWT Extraction and Asymmetric Verification
  * Never trusts unverified claims. All claims are read only after cryptographic signature verification.
@@ -40,16 +57,21 @@ async function verifyToken(req) {
     if (config.supabase.issuer) {
       verifyOptions.issuer = config.supabase.issuer;
     }
-    const verifyResult = await jose.jwtVerify(token, keySet, verifyOptions);
+    let verifyResult;
+    try {
+      verifyResult = await jose.jwtVerify(token, keySet, verifyOptions);
+    } catch (err) {
+      throw new TokenVerificationError(err);
+    }
     payload = verifyResult.payload;
   } else {
     // If neither is configured (e.g. unconfigured dev environment without keys),
     // reject token verification rather than blindly trusting unverified claims.
-    throw new Error('JWT verification failed: No JWKS key set configured on server');
+    throw new TokenVerificationError(new Error('No JWKS key set configured on server'));
   }
 
   if (!payload || !payload.sub) {
-    throw new Error('Invalid token: missing subject (sub) claim');
+    throw new TokenVerificationError(new Error('Token is missing its subject claim'));
   }
 
   // 2. Resolve Role and Authority strictly from trusted PostgreSQL database
@@ -116,17 +138,23 @@ async function authenticate(req, res, next) {
     }
     next();
   } catch (err) {
-    // If token was present but verification failed (expired, invalid signature, bad issuer)
-    if (req.headers.authorization) {
+    logAuthenticationFailure(err);
+    if (err instanceof TokenVerificationError) {
       return res.status(401).json({
         success: false,
         error: {
           code: 'INVALID_TOKEN',
-          message: `Token verification failed: ${err.message}`
+          message: 'Authentication token is invalid or expired.'
         }
       });
     }
-    next();
+    return res.status(503).json({
+      success: false,
+      error: {
+        code: 'AUTHENTICATION_UNAVAILABLE',
+        message: 'Authentication is temporarily unavailable. Please try again later.'
+      }
+    });
   }
 }
 
@@ -198,12 +226,13 @@ function requireAuthority(expectedAuthorityCode) {
       });
     }
 
-    // Platform Admins have platform-level access but must not bypass administrative jurisdiction
-    if (req.user.role === 'PLATFORM_ADMIN') {
-      return next();
-    }
+    const requiredRoleByAuthority = {
+      BWA: 'BWA_ADMIN',
+      DNCC: 'DNCC_OFFICER'
+    };
+    const requiredRole = requiredRoleByAuthority[expectedAuthorityCode];
 
-    if (req.user.authorityCode !== expectedAuthorityCode) {
+    if (!requiredRole || req.user.role !== requiredRole || req.user.authorityCode !== expectedAuthorityCode) {
       return res.status(403).json({
         success: false,
         error: {

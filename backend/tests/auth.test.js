@@ -1,8 +1,10 @@
 const jose = require('jose');
 const request = require('supertest');
+const express = require('express');
 const app = require('../app');
 const db = require('../src/config/db');
-const { setCustomJWKSResolver } = require('../src/middleware/auth');
+const config = require('../src/config/env');
+const { setCustomJWKSResolver, requireAuthority } = require('../src/middleware/auth');
 
 /**
  * Phase 2 Automated Test Suite
@@ -67,7 +69,12 @@ async function runTests() {
   const res2 = await request(app)
     .get('/api/auth/me')
     .set('Authorization', 'Bearer invalid.bogus.token');
-  assert(res2.status === 401 && res2.body.error?.code === 'INVALID_TOKEN', 'Malformed Bearer token returns 401 Invalid Token');
+  assert(
+    res2.status === 401 &&
+    res2.body.error?.code === 'INVALID_TOKEN' &&
+    res2.body.error?.message === 'Authentication token is invalid or expired.',
+    'Malformed Bearer token returns a generic 401 without verifier details'
+  );
 
   // --------------------------------------------------------------------------
   // TEST 3: Expired JWT returns 401
@@ -133,6 +140,27 @@ async function runTests() {
   assert(res6.status === 200, 'GET /api/auth/me returns 200 OK');
   assert(res6.body.data.user.email === citizenEmail, 'Verified profile returns correct email');
   assert(res6.body.data.user.role === 'CITIZEN', 'Verified profile returns CITIZEN role');
+
+  const originalAuthDbQuery = db.query;
+  db.query = async () => {
+    throw new Error('simulated private database connection detail');
+  };
+
+  let authDatabaseFailure;
+  try {
+    authDatabaseFailure = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${citizenToken}`);
+  } finally {
+    db.query = originalAuthDbQuery;
+  }
+
+  assert(
+    authDatabaseFailure.status === 503 &&
+    authDatabaseFailure.body.error?.code === 'AUTHENTICATION_UNAVAILABLE' &&
+    !JSON.stringify(authDatabaseFailure.body).includes('simulated private database connection detail'),
+    'Authentication database failures return a generic 503 without exposing backend details'
+  );
 
   // --------------------------------------------------------------------------
   // TEST 7: Citizen Access to Administrative Endpoints is Rejected (403)
@@ -242,7 +270,41 @@ async function runTests() {
   assert(res9d.status === 200 && res9d.body.success === true, 'DNCC Officer successfully manages complaint officially assigned to DNCC');
 
   // --------------------------------------------------------------------------
-  // TEST 10: Platform Administrator Boundary Check
+  // TEST 10: Direct Authority Guard Enforces Role and Jurisdiction Together
+  // --------------------------------------------------------------------------
+  console.log('\n--- Group 4: Direct Authority Guard Checks ---');
+  function checkAuthority(user, expectedAuthority) {
+    let allowed = false;
+    let statusCode = 200;
+    const req = { user };
+    const res = {
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json() {
+        return this;
+      }
+    };
+
+    requireAuthority(expectedAuthority)(req, res, () => {
+      allowed = true;
+    });
+
+    return { allowed, statusCode };
+  }
+
+  assert(checkAuthority({ role: 'BWA_ADMIN', authorityCode: 'BWA' }, 'BWA').allowed, 'BWA_ADMIN with BWA authority passes BWA guard');
+  assert(checkAuthority({ role: 'BWA_ADMIN', authorityCode: 'BWA' }, 'DNCC').statusCode === 403, 'BWA_ADMIN is denied by DNCC guard');
+  assert(checkAuthority({ role: 'DNCC_OFFICER', authorityCode: 'DNCC' }, 'DNCC').allowed, 'DNCC_OFFICER with DNCC authority passes DNCC guard');
+  assert(checkAuthority({ role: 'DNCC_OFFICER', authorityCode: 'DNCC' }, 'BWA').statusCode === 403, 'DNCC_OFFICER is denied by BWA guard');
+  assert(checkAuthority({ role: 'PLATFORM_ADMIN', authorityCode: null }, 'BWA').statusCode === 403, 'PLATFORM_ADMIN cannot bypass BWA authority guard');
+  assert(checkAuthority({ role: 'PLATFORM_ADMIN', authorityCode: null }, 'DNCC').statusCode === 403, 'PLATFORM_ADMIN cannot bypass DNCC authority guard');
+  assert(checkAuthority({ role: 'CITIZEN', authorityCode: 'BWA' }, 'BWA').statusCode === 403, 'CITIZEN is denied even with an administrative authority value');
+  assert(checkAuthority({ role: 'BWA_ADMIN', authorityCode: 'BWA' }, 'UNKNOWN').statusCode === 403, 'Unknown authority codes are denied');
+
+  // --------------------------------------------------------------------------
+  // TEST 11: Platform Administrator Boundary Check
   // --------------------------------------------------------------------------
   const adminId = 'usr-admin-5001';
   const adminToken = await createSignedToken({ sub: adminId, email: 'admin@civicconnect.org' });
@@ -266,9 +328,97 @@ async function runTests() {
   assert(res10.status === 200 && res10.body.success === true, 'Platform Administrator successfully accesses admin control endpoints');
 
   // --------------------------------------------------------------------------
-  // TEST 11: Immutable Audit Log Generation
+  // TEST 12: Audit Logging Failure Policy
   // --------------------------------------------------------------------------
-  console.log('\n--- Group 4: Audit Trail Verification ---');
+  console.log('\n--- Group 5: Audit Trail Verification ---');
+  const originalDbQuery = db.query;
+  const auditFailureUserId = 'usr-audit-failure-6001';
+  const auditFailureToken = await createSignedToken({
+    sub: auditFailureUserId,
+    email: 'audit-failure@bashundhara.com'
+  });
+  db.query = async (text, params) => {
+    if (text.trim().toUpperCase().startsWith('INSERT INTO AUDIT_LOGS')) {
+      throw new Error('simulated internal database detail');
+    }
+    return originalDbQuery(text, params);
+  };
+
+  let requiredAuditFailure;
+  try {
+    requiredAuditFailure = await request(app)
+      .post('/api/auth/sync')
+      .set('Authorization', `Bearer ${auditFailureToken}`)
+      .send({ full_name: 'Audit Failure User', residential_block: 'Block A' });
+  } finally {
+    db.query = originalDbQuery;
+  }
+
+  assert(
+    requiredAuditFailure.status === 503 &&
+    requiredAuditFailure.body.error?.code === 'AUDIT_LOG_UNAVAILABLE' &&
+    !JSON.stringify(requiredAuditFailure.body).includes('simulated internal database detail'),
+    'Security-sensitive profile sync fails closed without exposing audit database details'
+  );
+
+  const profileAuditFailureQuery = db.query;
+  db.query = async (text, params) => {
+    if (text.trim().toUpperCase().startsWith('INSERT INTO AUDIT_LOGS')) {
+      throw new Error('simulated ordinary audit failure');
+    }
+    return profileAuditFailureQuery(text, params);
+  };
+
+  let ordinaryAuditFailure;
+  try {
+    ordinaryAuditFailure = await request(app)
+      .patch('/api/auth/profile')
+      .set('Authorization', `Bearer ${citizenToken}`)
+      .send({ phone_number: '+8801700000000' });
+  } finally {
+    db.query = profileAuditFailureQuery;
+  }
+
+  assert(ordinaryAuditFailure.status === 200, 'Ordinary profile updates continue when best-effort audit logging fails');
+
+  // --------------------------------------------------------------------------
+  // TEST 13: Test Harness Routes Are Not Registered in Production
+  // --------------------------------------------------------------------------
+  const authRoutesPath = require.resolve('../src/routes/auth.routes');
+  const previousProductionSetting = config.isProduction;
+  let productionAuthRoutes;
+  let productionApp;
+  let productionTestRoutes;
+  let productionAuthRoute;
+
+  try {
+    config.isProduction = true;
+    delete require.cache[authRoutesPath];
+    productionAuthRoutes = require(authRoutesPath);
+    productionApp = express();
+    productionApp.use('/api/auth', productionAuthRoutes);
+
+    const testRequests = [
+      request(productionApp).get('/api/auth/test/citizen-only'),
+      request(productionApp).get('/api/auth/test/bwa-only'),
+      request(productionApp).get('/api/auth/test/dncc-only'),
+      request(productionApp).get('/api/auth/test/admin-only'),
+      request(productionApp).patch('/api/auth/test/complaints/test-id/dncc-resolve')
+    ];
+    productionTestRoutes = await Promise.all(testRequests);
+    productionAuthRoute = await request(productionApp).get('/api/auth/me');
+  } finally {
+    config.isProduction = previousProductionSetting;
+    delete require.cache[authRoutesPath];
+    require(authRoutesPath);
+  }
+
+  assert(productionTestRoutes.every((response) => response.status === 404), 'All test harness routes are unavailable in production');
+  assert(productionAuthRoute.status === 401, 'Normal authenticated endpoints remain registered in production');
+
+  // --------------------------------------------------------------------------
+  // TEST 14: Immutable Audit Log Generation
+  // --------------------------------------------------------------------------
   const auditEntries = db._inMemoryStore.auditLogs;
   assert(auditEntries.length >= 2, 'Audit records were automatically generated for sensitive events');
   const syncAudit = auditEntries.find(e => e.action === 'USER_PROFILE_SYNCED');
@@ -278,9 +428,9 @@ async function runTests() {
   assert(securityAudit && securityAudit.user_id === rogueUserId, 'Audit log captures security alert for rejected role self-selection');
 
   // --------------------------------------------------------------------------
-  // TEST 12: Health Endpoint Reporting
+  // TEST 15: Health Endpoint Reporting
   // --------------------------------------------------------------------------
-  console.log('\n--- Group 5: Health & Diagnostic Status ---');
+  console.log('\n--- Group 6: Health & Diagnostic Status ---');
   const res12 = await request(app).get('/api/health');
   assert(res12.status === 200, 'GET /api/health returns 200 OK');
   assert(res12.body.data.geoRestriction.enforced === false, 'Health check truthfully reports geographic enforcement is false/disabled');

@@ -30,7 +30,8 @@ class AuthController {
           entityType: 'USERS',
           entityId: userId,
           details: { attemptedRole: role, email },
-          req
+          req,
+          required: true
         });
         return res.status(403).json({
           success: false,
@@ -81,14 +82,6 @@ class AuthController {
 
       const user = userRes.rows[0];
 
-      // Ensure user has CITIZEN role by default in user_roles
-      const assignRoleQuery = `
-        INSERT INTO user_roles (user_id, role_id)
-        SELECT $1, id FROM roles WHERE name = 'CITIZEN'
-        ON CONFLICT (user_id, role_id) DO NOTHING;
-      `;
-      await db.query(assignRoleQuery, [userId]);
-
       // Record audit event
       await AuditService.logAction({
         userId,
@@ -96,8 +89,17 @@ class AuthController {
         entityType: 'USERS',
         entityId: userId,
         details: { residentialBlock: safeBlock },
-        req
+        req,
+        required: true
       });
+
+      // Ensure user has CITIZEN role by default in user_roles after the required audit write
+      const assignRoleQuery = `
+        INSERT INTO user_roles (user_id, role_id)
+        SELECT $1, id FROM roles WHERE name = 'CITIZEN'
+        ON CONFLICT (user_id, role_id) DO NOTHING;
+      `;
+      await db.query(assignRoleQuery, [userId]);
 
       // Fetch fresh role and authority context
       const profileQuery = `

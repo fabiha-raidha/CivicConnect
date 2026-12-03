@@ -2,8 +2,8 @@ const db = require('../config/db');
 
 /**
  * Centralized Security & Administrative Audit Logging Service
- * Implements strict append-only semantics.
- * Intentionally contains ZERO update or delete functions.
+ * Provides append-only writes through the application service.
+ * Database-level protections remain subject to privileged operators.
  */
 class AuditService {
   /**
@@ -15,8 +15,9 @@ class AuditService {
    * @param {string} [params.entityId] - Target entity UUID
    * @param {Object} [params.details] - Arbitrary JSON payload of action metadata
    * @param {Object} [params.req] - Express request object for IP and User-Agent extraction
+   * @param {boolean} [params.required] - Fail the operation if the audit write fails
    */
-  static async logAction({ userId, action, entityType, entityId = null, details = {}, req = null }) {
+  static async logAction({ userId, action, entityType, entityId = null, details = {}, req = null, required = false }) {
     let ipAddress = 'unknown';
     let userAgent = 'unknown';
 
@@ -45,9 +46,17 @@ class AuditService {
       const result = await db.query(queryText, queryParams);
       return result.rows[0];
     } catch (err) {
-      // Never let an audit logging failure silently pass unnoticed
       console.error(`[AUDIT LOG FAILURE] Failed to write audit record for action "${action}":`, err.message);
-      // In production, we do not throw to prevent crashing the primary request, but log critical error
+
+      if (required) {
+        const auditError = new Error('The operation could not be completed because audit logging is unavailable.');
+        auditError.name = 'AuditLogUnavailableError';
+        auditError.statusCode = 503;
+        auditError.code = 'AUDIT_LOG_UNAVAILABLE';
+        auditError.cause = err;
+        throw auditError;
+      }
+
       return null;
     }
   }
