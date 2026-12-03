@@ -29,10 +29,11 @@ Based on a direct inspection of the codebase (`backend/src/`, `frontend/`, `data
 ### 1.2 Partially Implemented
 * **Frontend Portals:** `frontend/login.html`, `frontend/register.html`, and role shells (`citizen/index.html`, `bwa/index.html`, `dncc/index.html`, `admin/index.html`) exist, but contain no live domain workflows.
   * **Registration Status (`frontend/register.html`):**
-    * *Syntax correction:* Reported complete (unmatched `else` branch corrected).
-    * *JavaScript syntax verification:* Pending confirmation.
-    * *Authentication test verification:* Pending confirmation.
-    * *Live Supabase registration:* Not yet verified.
+    * *Unmatched `else` branch:* Corrected.
+    * *JavaScript syntax verification:* **PASSED**.
+    * *Authentication tests:* **36/36 PASSED** (using simulated authentication/database components).
+    * *Local browser test:* **PASSED** for the missing-Supabase-configuration path.
+    * *Live Supabase registration, email confirmation, and profile synchronization:* **UNVERIFIED** (live authentication is not yet complete).
 * **DNCC Assignment Harness:** `PATCH /api/auth/test/complaints/:id/dncc-resolve` in `auth.routes.js` is an authorization test harness only; it does not update report statuses or write history.
 
 ### 1.3 Unimplemented (Phase 3 Scope)
@@ -41,12 +42,12 @@ Based on a direct inspection of the codebase (`backend/src/`, `frontend/`, `data
 * Live Supabase PostgreSQL connection and migration execution.
 
 ### 1.4 Database Readiness & Gap Analysis
-Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `002_security_refinements.sql`, `003_seed_data.sql`, and `database/schema.sql`, the 20-table schema covers the core entities for all 13 modules, **but has specific gaps that may require a `004_phase3_refinements.sql` migration**:
+Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `002_security_refinements.sql`, `003_seed_data.sql`, and `database/schema.sql`, the existing 20-table schema provides the **foundation** for the 13 modules, but each milestone's implementation must verify actual constraints, relationships, indexes, and metadata requirements. The following gaps may require a `004_phase3_refinements.sql` migration:
 * **F01 & F11 (`report_images`, `incident_images`):** Currently store `image_url` and `storage_path`, but lack `uploaded_by_user_id`, `mime_type`, and `file_size_bytes` if metadata auditing is desired in PostgreSQL.
 * **F07 (`report_support`):** `UNIQUE(report_id, user_id)` is present. No `support_count` column exists on `reports` (must use `COUNT(*)` or add a cached column).
 * **F08 (`notifications`):** Has `is_read` boolean, but lacks `read_at TIMESTAMPTZ` if read timestamps are needed.
 * **F13 (`emergency_resources`):** Schema and `002` audit columns (`created_by_user_id`, `verified_by_user_id`, `verification_status`, `last_inspected_at`) are present, **but `003_seed_data.sql` seeds 0 rows** for `emergency_resources`. Initial verified records must be seeded or created by an admin.
-* **Geographic Enforcement:** `enforceGeoRestriction` is `false` (`Pending`). No polygon table/column is needed if validated in backend config, but an approved Bashundhara R/A polygon is required before production.
+* **Geographic Enforcement:** `enforceGeoRestriction` is `false` (`Pending`). An approved Bashundhara R/A polygon is required before public production deployment.
 
 ---
 
@@ -364,15 +365,16 @@ Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `0
 
 ## 9. Risks & Unresolved Decisions
 
-1. **Approved Bashundhara R/A Polygon:** Geographic enforcement (`enforceGeoRestriction`) must remain disabled until an approved coordinate polygon is provided.
-2. **Broken `register.html` Script:** The syntax error (`else` without `if`) in `frontend/register.html` blocks registration and must be fixed before live auth testing.
-3. **Live Supabase Connection:** No live database or JWKS endpoint has been tested yet.
-4. **Platform Admin Policy in `requireAuthority`:** Clarify whether `PLATFORM_ADMIN` should bypass `requireAuthority` on operational routes or remain restricted to system administration.
+1. **Live Supabase Connectivity & Migration Execution:** No live PostgreSQL connection has been established and migrations `001`–`003` have not yet been executed on Supabase.
+2. **Live JWT/JWKS Verification:** Asymmetric token verification against the live Supabase JWKS endpoint remains unverified.
+3. **Approved Bashundhara R/A Polygon:** Geographic enforcement (`enforceGeoRestriction`) remains `Pending` until an approved coordinate polygon is provided (mandatory before public production deployment).
+4. **Additional Database Migration Requirements:** Whether to add a `004_phase3_refinements.sql` migration for image metadata, notification `read_at` timestamps, and `emergency_resources` seed data.
+5. **Live Registration & Profile Synchronization:** Live Supabase Auth sign-up, email confirmation, and `POST /api/auth/sync` against real PostgreSQL remain unverified.
 
 ---
 
 ## 10. Recommended First Implementation Milestone
 
-**Recommendation:** Begin with **Live Supabase Integration + `register.html` Fix**, immediately followed by **Milestone 1 (F01: Issue Reporting + F10: My Reports)**.
+**Recommendation:** Begin with **Live Supabase Integration & Verification**, immediately followed by **Milestone 1 (F01: Issue Reporting + F10: My Reports)**.
 
-*Rationale:* Fixing `register.html` and running `npm run migrate` on live Supabase validates the Phase 2 foundation on real infrastructure. Milestone 1 then delivers the first complete vertical slice (Citizen submits report $\rightarrow$ Backend validates & stores in PostgreSQL $\rightarrow$ Citizen sees report in dashboard).
+*Rationale:* Running `npm run migrate` on live Supabase and verifying live registration/JWKS validates the Phase 2 foundation on real infrastructure. Milestone 1 then delivers the first complete vertical slice (Citizen submits report $\rightarrow$ Backend validates & stores in PostgreSQL $\rightarrow$ Citizen sees report in dashboard).
