@@ -25,7 +25,7 @@ The approved scope includes all 13 modules listed below. The project currently c
 | F07 | Community Engagement & Feedback | **Database foundation only.** Comment, support, and feedback tables exist; the workflows are not implemented. |
 | F08 | Notification & Alert Management | **Database foundation only.** A notifications table exists; there is no notification service or user-facing center. |
 | F09 | Analytics & Performance Monitoring | **Database foundation only.** Existing data could support later metrics; no analytics queries or dashboards exist. |
-| F10 | User Profile & Personal Report Management | **Partially implemented.** Authentication/profile sync, retrieval, and profile updates exist. They are not verified against live Supabase/PostgreSQL; personal reports, supported issues, and notification preferences are not implemented. |
+| F10 | User Profile & Personal Report Management | **Implemented but not live-integration tested (authentication/profile subset).** Profile sync, retrieval, and updates exist in source. Personal reports, supported issues, and notification preferences are planned / not implemented. |
 | F11 | Fire Incident & Safety Hazard Reporting | **Database foundation only.** Incident and image tables exist; there is no reporting workflow or emergency advisory. |
 | F12 | Danger Zone Mapping & Hazard Identification | **Database foundation only.** Hazard-zone structures exist; there is no authority approval or public mapping workflow. |
 | F13 | Emergency Access & Safety Resource Locator | **Database foundation only.** A resource table exists, but no directory workflow is implemented and seed migrations currently add no resource records. |
@@ -34,6 +34,8 @@ No functional module is complete. These classifications describe source/schema s
 
 ## Implementation and test status
 
+The security hardening is committed as `7f0bb73`; the GitHub/Netlify readiness changes are committed as `eb706e9`. In the reviewed checkout, `main` includes both commits and is one commit ahead of `origin/main`; this does not mean the deployment-readiness commit has been pushed or deployed.
+
 ### Implemented and locally tested
 
 - Express application, local server, health/config endpoints, request handling, and Netlify Function wrapper.
@@ -41,7 +43,7 @@ No functional module is complete. These classifications describe source/schema s
 - Offline authentication/security tests using local generated signing keys and an in-memory database mock.
 - Migration-runner tests using a simulated PostgreSQL client.
 
-The auth/security test suite reports **49 passing tests**; the migration-runner simulation reports **14 passing tests**. These tests do not verify a real PostgreSQL database, Supabase Auth, Supabase Storage, or a Netlify deployment.
+The auth/security test suite reports **49 passing assertions**; the migration-runner simulation reports **14 passing scenarios**. These tests do not verify a real PostgreSQL database, Supabase Auth, Supabase Storage, or a Netlify deployment. Migration scripts exist, but simulated runner tests are not evidence that migrations succeeded on live PostgreSQL.
 
 ### Implemented but not integration-tested
 
@@ -96,7 +98,7 @@ CivicConnect/
 └── README.md
 ```
 
-The backend owns runtime dependencies and its lockfile. There is no root dependency lockfile. The migration runner uses `database/migrations/`; `schema.sql` is a consolidated reference and is not the deployment command.
+The backend owns runtime dependencies and its tracked lockfile. There is no root dependency lockfile. The migration runner uses `database/migrations/` as its authoritative migration source; `schema.sql` is a consolidated reference and is not the deployment command. `database/seed.sql` is not consumed by the migration runner.
 
 ## Local setup
 
@@ -172,7 +174,7 @@ Connect the repository to Netlify with the repository root as the base directory
 | `DATABASE_SSL_REJECT_UNAUTHORIZED` | Keep `true` for remote/production connections. |
 | `ENFORCE_GEO_RESTRICTION` | Keep `false` until an approved boundary and enforcement implementation exist. |
 
-Do not add real values to `netlify.toml`, README, or frontend files. Verify the Netlify build log, deployed static pages, API Function, and database connectivity separately after configuring the project. The health endpoint currently reports configuration/pool status, not proof of a successful database query; no deployment has been verified by this repository review.
+Do not add real values to `netlify.toml`, README, or frontend files. Verify the Netlify build log, deployed static pages, API Function, and database connectivity separately after configuring the project. The health endpoint reports whether `DATABASE_URL` is configured; it does not run a database query. No deployment has been verified by this repository review.
 
 ## Remaining work before production
 

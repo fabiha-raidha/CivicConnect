@@ -11,42 +11,41 @@
 
 Based on a direct inspection of the codebase (`backend/src/`, `frontend/`, `database/`, `docs/`), the project currently stands at the **Phase 2 Authentication & Security Baseline (Source-Level)**:
 
-### 1.1 Already Implemented (Source-Level)
-* **Backend Core & Hosting:** Express.js application (`backend/app.js`), local server (`backend/server.js`), Netlify serverless wrapper (`backend/netlify/functions/api.js`), CORS, `morgan` logging, centralized 404/error handlers, `/api/health`, and `/api/config`.
+### 1.1 Implemented and locally tested
+* **Backend Core & Hosting:** Express.js application (`backend/app.js`), local server (`backend/src/server.js`), Netlify serverless wrapper (`backend/netlify/functions/api.js`), CORS, `morgan` logging, centralized 404/error handlers, `/api/health`, and `/api/config`.
 * **Authentication & RBAC Baseline:**
   * Asymmetric JWKS JWT verification using `jose` (`backend/src/middleware/auth.js`).
   * Role-based (`requireRole`) and authority-based (`requireAuthority`) middleware.
   * `POST /api/auth/sync`, `GET /api/auth/me`, `PATCH /api/auth/profile` (`backend/src/controllers/auth.controller.js`).
-  * Append-only audit logging service (`backend/src/services/auditService.js`).
+  * Audit logging service (`backend/src/services/auditService.js`); migration `002` defines a database trigger blocking ordinary audit-row updates/deletes when installed.
 * **Database Schema & Migration Runner:**
   * 20 relational tables defined across `database/migrations/001_initial_schema.sql`, `002_security_refinements.sql`, `003_seed_data.sql`, and consolidated `database/schema.sql`.
   * PL/pgSQL triggers: `trg_check_user_role_authority`, `trg_prevent_audit_log_mutation`, `trg_check_feedback_eligibility`.
   * Idempotent Node.js migration runner (`backend/src/scripts/migrate.js`) with PostgreSQL advisory locking, two-tier signature detection, and transactional rollback.
 * **Test Suites (Offline/Simulated):**
-  * `backend/tests/auth.test.js` (36/36 passing against in-memory mock store & ephemeral RSA/JWKS keys).
-  * `backend/tests/migrate.test.js` (14/14 passing against `SimulatedPgClient`).
+  * `backend/tests/auth.test.js` (49/49 assertions passing against an in-memory mock store & local RSA/JWKS keys).
+  * `backend/tests/migrate.test.js` (14/14 scenarios passing against `SimulatedPgClient`).
+  * These tests do not verify live Supabase Auth, PostgreSQL SQL/trigger behavior, or a Netlify deployment.
 
-### 1.2 Partially Implemented
+### 1.2 Implemented but not live-integration tested
 * **Frontend Portals:** `frontend/login.html`, `frontend/register.html`, and role shells (`citizen/index.html`, `bwa/index.html`, `dncc/index.html`, `admin/index.html`) exist, but contain no live domain workflows.
   * **Registration Status (`frontend/register.html`):**
-    * *Unmatched `else` branch:* Corrected.
-    * *JavaScript syntax verification:* **PASSED**.
-    * *Authentication tests:* **36/36 PASSED** (using simulated authentication/database components).
-    * *Local browser test:* **PASSED** for the missing-Supabase-configuration path.
-    * *Live Supabase registration, email confirmation, and profile synchronization:* **UNVERIFIED** (live authentication is not yet complete).
+    * The previously reported unmatched `else` branch is not present in the current source.
+    * Live Supabase registration, email confirmation, and profile synchronization remain **UNVERIFIED**.
 * **DNCC Assignment Harness:** `PATCH /api/auth/test/complaints/:id/dncc-resolve` in `auth.routes.js` is an authorization test harness only; it does not update report statuses or write history.
+* **Deployment Readiness:** Commit `eb706e9` adds backend dependency installation and Node 20 Netlify configuration. No Netlify build or deployment has been verified.
 
-### 1.3 Unimplemented (Phase 3 Scope)
-* All 13 functional domain modules (report CRUD, image uploads, Leaflet map discovery, search/filtering, BWA moderation, BWA-to-DNCC assignment, lifecycle transitions, comments/support/feedback, notifications, analytics, personal report management, fire/hazard reporting, danger zones, and emergency resource directory).
+### 1.3 Database foundation only / Planned or not implemented
+* The end-to-end workflows for all 13 functional domain modules remain unimplemented. Existing tables are database foundations only; F10 has an authentication/profile subset, but personal report management is not implemented.
 * Server-side Bashundhara R/A geographic polygon validation (`enforceGeoRestriction` is currently `false` / `Pending`).
-* Live Supabase PostgreSQL connection and migration execution.
+* Live Supabase authentication/database integration and migration execution; simulated migration tests do not demonstrate successful live PostgreSQL migrations.
 
 ### 1.4 Database Readiness & Gap Analysis
 Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `002_security_refinements.sql`, `003_seed_data.sql`, and `database/schema.sql`, the existing 20-table schema provides the **foundation** for the 13 modules, but each milestone's implementation must verify actual constraints, relationships, indexes, and metadata requirements. The following gaps may require a `004_phase3_refinements.sql` migration:
 * **F01 & F11 (`report_images`, `incident_images`):** Currently store `image_url` and `storage_path`, but lack `uploaded_by_user_id`, `mime_type`, and `file_size_bytes` if metadata auditing is desired in PostgreSQL.
 * **F07 (`report_support`):** `UNIQUE(report_id, user_id)` is present. No `support_count` column exists on `reports` (must use `COUNT(*)` or add a cached column).
 * **F08 (`notifications`):** Has `is_read` boolean, but lacks `read_at TIMESTAMPTZ` if read timestamps are needed.
-* **F13 (`emergency_resources`):** Schema and `002` audit columns (`created_by_user_id`, `verified_by_user_id`, `verification_status`, `last_inspected_at`) are present, **but `003_seed_data.sql` seeds 0 rows** for `emergency_resources`. Initial verified records must be seeded or created by an admin.
+* **F13 (`emergency_resources`):** Schema and `002` audit columns (`created_by_user_id`, `verified_by_user_id`, `verification_status`, `last_inspected_at`) are present, **but `003_seed_data.sql` seeds 0 rows** for `emergency_resources`. No verified resource directory exists. A future UI/API must show verified status and a last-verified date; align that meaning with `last_inspected_at` during implementation.
 * **Geographic Enforcement:** `enforceGeoRestriction` is `false` (`Pending`). An approved Bashundhara R/A polygon is required before public production deployment.
 
 ---
@@ -99,7 +98,7 @@ Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `0
   * *BWA Dashboard:* Moderation queue + inspection modal with approve/reject/request-info controls.
 * **Backend:** `PATCH /api/reports/:id/verify` (`moderation.controller.js`).
 * **Database Tables:** `reports`, `report_verifications`, `report_status_history`, `audit_logs`.
-* **Authorization:** `BWA_ADMIN` only (or `PLATFORM_ADMIN` if explicitly permitted). Citizens and `DNCC_OFFICER` blocked (403).
+* **Authorization:** `BWA_ADMIN` with BWA authority only. Citizens and `DNCC_OFFICER` are blocked (403). `PLATFORM_ADMIN` is not an operational-authority bypass.
 * **Validation & Security:** Mandatory `rejection_reason` when decision is `Rejected`; atomic transaction updating `reports.status`, `report_verifications`, and `report_status_history`.
 * **Key Tests:** BWA approves/rejects successfully; Citizen/DNCC blocked (403); missing rejection reason returns 400.
 * **Dependencies:** F01, F06.
@@ -180,7 +179,7 @@ Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `0
   * *BWA / Admin:* Incident review queue.
 * **Backend:** `POST /api/incidents`, `GET /api/incidents`, `PATCH /api/incidents/:id/verify`.
 * **Database Tables:** `incidents`, `incident_images`, `audit_logs`.
-* **Authorization:** Citizens submit; `BWA_ADMIN` / `PLATFORM_ADMIN` verify.
+* **Authorization:** Citizens submit; verification must use an explicitly authorized role/authority policy. `PLATFORM_ADMIN` does not automatically bypass BWA/DNCC operational authorization.
 * **Validation & Security:** Coordinate validation, severity enum, mandatory 999 disclaimer in UI, and full image upload security (server-side size/type & magic-byte validation, Supabase Storage bucket policies, authorized evidence access, and no privileged keys in frontend code).
 * **Key Tests:** Incident created; only authorized roles can verify.
 * **Dependencies:** Phase 2 Auth/DB.
@@ -192,7 +191,7 @@ Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `0
   * *BWA / Admin:* Danger zone creation & deactivation controls.
 * **Backend:** `GET /api/hazard-zones`, `POST /api/hazard-zones`, `PATCH /api/hazard-zones/:id/deactivate`.
 * **Database Tables:** `hazard_zones`, `hazard_zone_incidents`.
-* **Authorization:** Public read for active zones; `POST`/`PATCH` strictly restricted to `BWA_ADMIN` / `PLATFORM_ADMIN`.
+* **Authorization:** Public read for active zones; create/update is restricted to the explicitly authorized operational authority. A platform-admin role does not automatically grant BWA/DNCC operational access.
 * **Validation & Security:** Validate `center_latitude`, `center_longitude`, `radius_meters`; record `authorized_by_user_id`.
 * **Key Tests:** Citizen blocked from creating hazard zones (403); authorized admin publishes & deactivates zone.
 * **Dependencies:** F11.
@@ -204,16 +203,16 @@ Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `0
   * *Admin:* CRUD & verification management.
 * **Backend:** `GET /api/emergency-resources`, `POST /api/emergency-resources`, `PATCH /api/emergency-resources/:id/verify`.
 * **Database Tables:** `emergency_resources`.
-* **Authorization:** Public read; `PLATFORM_ADMIN` / `BWA_ADMIN` for create/verify.
-* **Validation & Security:** Coordinate validation; must include `verification_status` and `last_inspected_at`.
-* **Key Tests:** Public GET returns verified resources with inspection dates; Citizen blocked from modifying directory (403).
+* **Authorization:** Public read; create/verify is limited to explicitly authorized resource stewards. Platform administration must not silently bypass operational authority.
+* **Validation & Security:** Coordinates must be verified; public listings require a verified status and a last-verified date. The current schema uses `last_inspected_at`; no resource rows are seeded.
+* **Key Tests:** Public GET returns only verified resources with a last-verified date; Citizen is blocked from modifying the directory (403).
 * **Dependencies:** Phase 2 Auth/DB.
 
 ---
 
 ## 3. Recommended Implementation Sequence
 
-1. **Live Integration & Bugfix Prerequisite (Pre-Milestone 1):** Fix the `register.html` syntax error, connect live Supabase credentials, run `npm run migrate`, and verify live JWKS + DB triggers.
+1. **Live Integration & Verification Prerequisite (Pre-Milestone 1):** Configure an authorized Supabase project, verify registration/JWKS and database connectivity, and have an authorized operator review and apply migrations. The current registration source has no unmatched `else` branch; live registration remains unverified.
 2. **Milestone 1:** F01 (Issue Reporting) + F10 (Personal Report List) — *Establishes the core data pipeline end-to-end.*
 3. **Milestone 2:** F02 (Geospatial Map) + F03 (Search & Filtering) — *Makes submitted reports discoverable.*
 4. **Milestone 3:** F06 (Lifecycle & Status History) + F04 (BWA Moderation) + F05 (BWA-to-DNCC Escalation) — *Establishes the dual-authority operational workflow.*
@@ -320,8 +319,10 @@ Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `0
 
 ## 5. Database Dependency Assessment
 
-* **Existing Schema:** All 20 tables in `001_initial_schema.sql` and `002_security_refinements.sql` cover the 13 modules.
-* **Live Execution Required:** Migrations `001`, `002`, and `003` must be executed on live Supabase PostgreSQL via `npm run migrate` before Milestone 1 backend testing against real PostgreSQL.
+`database/migrations/001_initial_schema.sql` through `003_seed_data.sql`, run by `backend/src/scripts/migrate.js`, are authoritative. `database/schema.sql` is a consolidated reference snapshot, and `database/seed.sql` is not consumed by the migration runner.
+
+* **Schema Foundation:** Migrations `001`–`003` define tables and security/seed changes used as a foundation for the modules. Tables do not implement module APIs/workflows or prove that SQL has been applied to a live database.
+* **Live Execution Required:** Migrations `001`, `002`, and `003` have not been verified on live Supabase PostgreSQL. An authorized operator must review and apply them before backend testing against that live database. `14/14` simulated runner scenarios are not live migration evidence.
 * **Storage:** Supabase Storage bucket (e.g., `report-evidence`) must be configured on the free tier for F01/F11 image uploads.
 
 ---
@@ -342,16 +343,16 @@ Based on a direct inspection of `database/migrations/001_initial_schema.sql`, `0
 
 ## 7. Security & RBAC Considerations
 
-* **Zero-Trust Auth:** Every protected route uses `authenticateJWT` (asymmetric JWKS via `jose`).
+* **Authentication:** Protected routes must use the existing authentication middleware (asymmetric JWKS verification via `jose`); role and authority must come from trusted backend/database records.
 * **Role & Authority Policy:**
   * `BWA_ADMIN`: BWA operational authority only.
   * `DNCC_OFFICER`: DNCC operational authority only.
   * `CITIZEN`: Citizen functionality only.
   * `PLATFORM_ADMIN`: Platform-level administration and system oversight only. Must **not** automatically bypass BWA/DNCC authority restrictions or perform municipal operational decisions.
-  * **Required Middleware Change:** In `backend/src/middleware/auth.js` (`requireAuthority`, lines 201–204), remove the `if (req.user.role === 'PLATFORM_ADMIN') return next();` bypass so `PLATFORM_ADMIN` cannot execute BWA/DNCC operational routes.
-* **Data Sanitization & Parameterization:** All SQL queries use `$1, $2` parameters; all user text inputs sanitized; image uploads validated by MIME type, magic bytes, and size.
-* **Internal Notes Protection:** Queries for `comments` must filter `WHERE is_internal_note = FALSE` when the requester is `CITIZEN` or unauthenticated.
-* **Audit Trail:** All moderation, assignment, status, and hazard-zone actions write to `audit_logs`.
+  * **Implemented Baseline:** `requireAuthority` requires the matching operational role and authority; local tests cover BWA/DNCC isolation and deny `PLATFORM_ADMIN` bypass. This does not grant platform administrators operational authority.
+* **Phase 3 Security Requirements:** Use parameterized SQL, validate/sanitize input, and validate uploads server-side (including type, content, and size). Do not describe these protections as implemented until the workflows exist and are tested.
+* **Internal Notes Protection:** Future comment queries must exclude `is_internal_note = TRUE` for citizens and public readers.
+* **Audit Trail:** Future sensitive actions should write audit events. The database trigger blocks ordinary row updates/deletes when installed, but this is not an absolute tamper-proof guarantee.
 
 ---
 

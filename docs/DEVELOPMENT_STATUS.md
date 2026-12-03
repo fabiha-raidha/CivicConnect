@@ -1,95 +1,86 @@
 # Development Status
 
-**Review date:** 2026-12-03  
-**Scope:** Existing Phase 1/2 source review; no live services or migrations were run.
+**Status snapshot:** 2026-12-03
+**Evidence scope:** Repository source, local automated tests, and Git history. No live Supabase project, PostgreSQL migration, or Netlify deployment was tested.
 
-## Status overview
+## Current summary
 
-Phase 1 foundation and the Phase 2 authentication/RBAC baseline are present. Phase 2 is not a complete civic platform: issue reporting, moderation, safety, and other domain workflows remain planned. See [FRS.md](./FRS.md) for the full functional scope.
+CivicConnect has a locally tested authentication/RBAC and profile baseline, a database migration runner, and Netlify deployment configuration. The role portals remain mostly shells. Database tables are foundations for the approved workflows, not evidence that those workflows are implemented. The full approved scope remains the 13 modules in the [README](../README.md) and [functional requirements](./FRS.md).
 
-### Completed foundation
+Security hardening is committed as `7f0bb73`; GitHub/Netlify readiness is committed as `eb706e9`. In the reviewed checkout, `main` contains both commits and is one commit ahead of `origin/main`; the deployment-readiness commit is not pushed to that remote.
 
-- Express app, local server entry point, request logging, CORS, JSON parsing, centralized 404/error handling, health and public configuration endpoints.
-- Netlify serverless wrapper and `/api/*` redirect.
-- PostgreSQL relational schema and three ordered migrations: initial tables, security refinements, and seed data.
-- Static responsive HTML/CSS/JavaScript landing page and shared browser API client.
+## Status classifications
 
-### Completed Phase 2 baseline
+| Classification | Current evidence |
+|---|---|
+| **Implemented and locally tested** | Express/API foundation, authentication and RBAC middleware, trusted database role/authority lookup, profile API behavior, security-sensitive audit failure handling, migration-runner control flow, and Netlify Function wrapper. Local test limitations are described below. |
+| **Implemented but not live-integration tested** | Browser Supabase Auth flow, JWT verification against the configured Supabase JWKS, and PostgreSQL profile synchronization/retrieval/update paths. These have not been verified against a live Supabase project. |
+| **Database foundation only** | Tables and migration definitions for reports, assignments, verification, lifecycle history, engagement, notifications, analytics inputs, incidents, danger zones, and emergency resources. They do not provide the corresponding application workflows. |
+| **Planned / not implemented** | The 13 end-to-end civic modules, functional portal workflows, approved Bashundhara boundary enforcement, verified emergency-resource directory, and live integrations/deployment. |
 
-- Supabase Auth client flow in the login/registration pages, with backend verification of asymmetric JWTs against Supabase JWKS.
-- Profile synchronization, retrieval, and updates. Server-side role and authority context comes from PostgreSQL; sync defaults to `CITIZEN` and rejects administrative role self-selection.
-- RBAC and BWA/DNCC authority middleware, audit event logging, role-authority database trigger, append-only audit-log trigger, and feedback-eligibility trigger.
-- Migration runner with advisory locking, existing-schema detection, ordered transactional application, migration history, rollback, and status mode.
+### Approved modules
 
-## Existing API endpoints
-
-| Method | Endpoint | Purpose |
+| ID | Module | Current state |
 |---|---|---|
-| `GET` | `/api` | API welcome and endpoint index |
-| `GET` | `/api/health` | Health/configuration status |
-| `GET` | `/api/config` | Public Supabase URL and publishable key |
-| `POST` | `/api/auth/sync` | Sync authenticated user profile |
-| `GET` | `/api/auth/me` | Read authenticated profile and trusted role |
-| `PATCH` | `/api/auth/profile` | Update profile fields |
-| `GET` | `/api/auth/test/citizen-only` | Citizen RBAC harness |
-| `GET` | `/api/auth/test/bwa-only` | BWA RBAC harness |
-| `GET` | `/api/auth/test/dncc-only` | DNCC RBAC harness |
-| `GET` | `/api/auth/test/admin-only` | Platform-admin RBAC harness |
-| `PATCH` | `/api/auth/test/complaints/:id/dncc-resolve` | DNCC assignment-authorization harness; checks eligibility only |
+| F01 | Community Issue Reporting & Submission | **Database foundation only** |
+| F02 | Geospatial Issue Discovery | **Database foundation only** |
+| F03 | Advanced Report Search & Filtering | **Database foundation only** |
+| F04 | Report Verification & Moderation | **Database foundation only** |
+| F05 | Complaint Assignment & Escalation | **Database foundation only** |
+| F06 | Issue Lifecycle & Resolution Management | **Database foundation only** |
+| F07 | Community Engagement & Feedback | **Database foundation only** |
+| F08 | Notification & Alert Management | **Database foundation only** |
+| F09 | Analytics & Performance Monitoring | **Database foundation only** |
+| F10 | User Profile & Personal Report Management | Authentication/profile subset is **implemented but not live-integration tested**; personal report management is **planned / not implemented** |
+| F11 | Fire Incident & Safety Hazard Reporting | **Database foundation only** |
+| F12 | Danger Zone Mapping & Hazard Identification | **Database foundation only** |
+| F13 | Emergency Access & Safety Resource Locator | **Database foundation only** |
 
-Auth routes are defined in [auth.routes.js](../backend/src/routes/auth.routes.js); profile behavior is in [auth.controller.js](../backend/src/controllers/auth.controller.js). The test/harness routes are not report-management APIs.
+No full functional module is complete. The citizen, BWA, DNCC, and platform-admin portals remain largely shells; displaying cards or profile information is not a completed module.
 
-## Frontend pages
+## Authentication, authorization, and audit
 
-- `frontend/index.html`: public landing page and health monitor.
-- `frontend/login.html`, `frontend/register.html`: Supabase Auth forms.
-- `frontend/citizen/index.html`: citizen profile shell and planned service cards.
-- `frontend/bwa/index.html`: BWA moderator shell.
-- `frontend/dncc/index.html`: DNCC officer shell.
-- `frontend/admin/index.html`: platform-admin shell.
+- Supabase JWT identity is verified by the backend. User role and authority are loaded from trusted PostgreSQL records, not frontend-supplied role/authority values.
+- BWA and DNCC have separate operational authority. `PLATFORM_ADMIN` does not bypass either authority guard; citizens cannot access administrative routes.
+- Test/harness routes under `/api/auth/test/*` are registered only outside production. They are not production features.
+- The sync path rejects administrative role self-selection and assigns the citizen role for new citizen profiles. Profile updates are limited to non-privileged fields.
+- Security-sensitive profile synchronization and role-self-selection audit writes fail closed when audit persistence fails. Ordinary profile updates use best-effort audit logging.
+- Migration `002` defines a database trigger blocking audit-log row updates/deletes. This is not an absolute tamper-proof guarantee and has not been verified on live PostgreSQL.
 
-The role-specific pages fetch the backend profile and perform portal visibility/redirect checks. Their complaint queues, admin actions, and other domain workflows are not implemented.
+The recorded Task 01 auth/security test run reported **49/49 assertions passing** using local generated signing keys and an in-memory database mock. The migration runner test reported **14/14 scenarios passing** with a simulated PostgreSQL client. These results validate local code paths and simulated behavior only; they do not prove Supabase Auth, live database constraints/triggers, or migration success.
 
-## Tests and database coverage
+## Migration and database status
 
-| Test | Result | Database mode |
-|---|---:|---|
-| `backend/tests/auth.test.js` | **36/36 passed** | In-memory mock database; local generated RSA/JWKS keys and signed test tokens |
-| `backend/tests/migrate.test.js` | **14/14 passed** | Simulated PostgreSQL client; no PostgreSQL server used |
+`database/migrations/001_initial_schema.sql` through `003_seed_data.sql`, executed by `backend/src/scripts/migrate.js`, are the authoritative migration source. `database/schema.sql` is a consolidated reference snapshot, not the migration command. `database/seed.sql` is a separate seed script and is not used by the migration runner.
 
-Both files were run from `backend/` with dotenv loading disabled and `DATABASE_URL` cleared, so this review did not read `.env` or connect to a database. The test scripts are `node tests/auth.test.js` and `node tests/migrate.test.js`. The package `test` script runs only the auth suite; there is no package script for the migration suite. These results do **not** certify live PostgreSQL behavior or successful Supabase integration.
+The migrations have **not** been verified against a live PostgreSQL/Supabase database. The migration test suite simulates a PostgreSQL client; it does not execute the SQL or prove trigger behavior. In particular, seed data does not provide verified emergency-resource records.
 
-## Live Supabase/PostgreSQL prerequisites
+## Frontend, geography, and safety
 
-- Configure the Supabase project URL and publishable key for browser sign-in/sign-up and the public `/api/config` response.
-- Configure the server's Supabase JWKS URL/issuer inputs consistently with the project so signed access tokens can be verified.
-- Configure a PostgreSQL `DATABASE_URL`; configure the Supabase database CA certificate/path as required by the target connection. The current mock database is not persistent.
-- Have an authorized operator review and apply the migrations to the intended database, then verify the applied schema and seed records. This review did not run migrations.
-- Set the corresponding deployment environment variables in the hosting environment; this review did not inspect or change `.env`.
+- Login and registration forms exist, but live sign-up, email confirmation, and profile synchronization are unverified. The current registration script has no unmatched `else` branch; the previously reported syntax issue is stale.
+- Citizen, BWA, DNCC, and platform-admin portal pages remain largely shells without complaint queues or module workflows.
+- No approved Bashundhara R/A polygon has been supplied or integrated. Geographic restriction is disabled in configuration; any future boundary restriction must be enforced server-side using the approved polygon. No boundary or coordinates are assumed here.
+- Citizen reports must never automatically publish official danger zones. Danger-zone publication requires an authorized verification workflow.
+- Emergency-resource entries must be verified and show a last-verified date before being presented as verified. No resource records are currently seeded.
+- CivicConnect is not an emergency dispatch service.
 
-## Pending work
+## GitHub and Netlify readiness
 
-- Issue create/list/search, map discovery, photo storage, moderation, BWA-to-DNCC assignment, lifecycle transitions, comments/support, feedback, and notifications.
-- Analytics, resident report management, fire/hazard reporting, authorized danger-zone publication, and emergency-resource directory.
-- Approved Bashundhara boundary polygon and server-side point-in-polygon enforcement. The current geo restriction is disabled/pending.
-- Functional role dashboards and end-to-end/live integration verification.
+The backend owns runtime dependencies and `backend/package-lock.json` is tracked. `netlify.toml` installs backend dependencies with `npm --prefix backend ci`, publishes `frontend`, points functions to `backend/netlify/functions`, and specifies Node 20. This is configuration readiness only: no Netlify build or deployment has been performed or verified.
 
-## Review findings and concerns
+See the [README deployment section](../README.md) for the required Netlify environment variables and remaining integration checks.
 
-1. **Registration script does not parse.** In [register.html](../frontend/register.html), an `else` appears after the `try` body without a matching `if`; the inline JavaScript fails parsing, so registration cannot run in the current page. This was syntax-checked during the review. No authentication code was changed.
-2. **README phase status is stale.** [README.md](../README.md) calls Phase 1 complete and Phase 2 the next recommended phase, while current routes, middleware, tests, and docs already contain the Phase 2 authentication baseline.
-3. **The DNCC “resolve” harness does not resolve reports.** The PATCH test route in [auth.routes.js](../backend/src/routes/auth.routes.js) checks assignment and returns eligibility; it does not update report status or write status history. The test-plan wording should not be read as evidence of a resolution workflow.
-4. **Health status is not a live database probe.** [health.routes.js](../backend/src/routes/health.routes.js) reports “Connected / Pool Active” when a database URL is configured; [db.js](../backend/src/config/db.js) marks the pool active at initialization. This does not prove a successful database connection.
-5. **Migration tests are simulations only.** [migrate.test.js](../backend/tests/migrate.test.js) models PostgreSQL behavior in JavaScript. It validates runner control flow, not actual SQL compatibility, trigger behavior, or deployed schema state.
-6. **Authority guard comment and behavior differ.** [auth.js](../backend/src/middleware/auth.js) says platform administrators must not bypass authority jurisdiction, but `requireAuthority` allows `PLATFORM_ADMIN` through. Current test routes also apply role checks, but future route stacks should define this policy explicitly.
-7. **JWT verification errors are returned to clients.** [auth.js](../backend/src/middleware/auth.js) includes the verifier exception message in the 401 response. Consider returning a generic client message while retaining diagnostic detail in server logs before production use.
-8. **Migration sources need disciplined ownership.** The runner uses `database/migrations/`; standalone `database/schema.sql` and `database/seed.sql` also exist. Keep these representations synchronized or clearly designate the migration directory as authoritative to avoid deployment drift.
+## Remaining verification and implementation
 
-## Key implementation references
+1. Configure and verify Supabase Auth and PostgreSQL integration in an authorized environment.
+2. Have an authorized operator review and apply migrations, then validate the resulting live schema and triggers. Do not infer success from the simulation tests.
+3. Obtain and approve the Bashundhara R/A polygon before implementing/enabling server-side geographic enforcement.
+4. Implement and test the approved module workflows without reducing the 13-module scope.
+5. Add verified emergency-resource data and its last-verified date.
+6. Run a real Netlify build and deployment smoke test; verify the deployed Function and database separately.
 
-- [Authentication middleware](../backend/src/middleware/auth.js)
-- [Authentication controller](../backend/src/controllers/auth.controller.js)
-- [Migration runner](../backend/src/scripts/migrate.js)
-- [Migration baseline guide](./migration-baseline.md)
-- [API documentation](./API-documentation.md)
-- [Functional requirements](./FRS.md)
+## API and health-check notes
+
+Implemented API endpoints are the health/config endpoints and authentication/profile endpoints listed in [API documentation](./API-documentation.md). The DNCC complaint route under `/api/auth/test/` checks authorization eligibility only; it does not resolve a report or write lifecycle history.
+
+The health endpoint's `database.configured` value checks whether `DATABASE_URL` is set; it does not run a database query. Its status string must not be presented as proof of database connectivity.

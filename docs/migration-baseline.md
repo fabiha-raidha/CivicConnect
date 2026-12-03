@@ -1,5 +1,21 @@
 # CivicConnect — Migration Baseline Guide
 
+**Status:** Operational guidance only. The repository's migration tests are simulated; no successful live PostgreSQL/Supabase migration is established by this document.
+
+## Migration source ownership
+
+`database/migrations/001_initial_schema.sql` through `003_seed_data.sql`, run
+through `backend/src/scripts/migrate.js`, are the authoritative migration
+history. `database/schema.sql` is a consolidated reference snapshot, not an
+installation script. `database/seed.sql` is a separate seed file and is
+not consumed by the migration runner. Do not mix these files as an alternate
+migration sequence.
+
+The runner's advisory lock and simulated tests do not replace a database
+backup, review, or authorized operator approval. Do not connect to a live
+database or alter migration history solely by following an example in this
+guide.
+
 ## Who should read this
 
 This document is for a database administrator or developer who finds that the
@@ -23,8 +39,9 @@ The migration runner detected one or more CivicConnect application tables in the
 target PostgreSQL database but found no `schema_migrations` tracking table.
 
 This means the database was set up without the migration runner — for example,
-by executing `database/schema.sql` directly with `psql`, by restoring a dump, or
-by applying SQL scripts manually.
+by restoring a dump or applying SQL scripts manually. Executing
+`database/schema.sql` directly is not the supported migration process; it is a
+reference snapshot only.
 
 **The runner stops immediately and makes no changes.** It cannot know which
 migrations have already been applied, so it cannot safely determine what to run next.
@@ -105,16 +122,19 @@ After inspecting, determine which category applies:
 
 | Situation | Recommended action |
 | :--- | :--- |
-| All 20 tables present, no `schema_migrations` | Baseline all three migrations (see Step 3) |
-| Partial tables (e.g., only 001 tables, not 002 columns) | Baseline 001 only; apply 002 and 003 via the runner |
-| `schema_migrations` present but empty | Re-run the migration runner — it will apply all pending files |
-| `schema_migrations` present with records | Re-run the runner — it will skip already-applied versions |
-| Tables do not match CivicConnect schema | The runner's false-positive triggered; delete `schema_migrations` concern and re-run to bootstrap a fresh schema beside the existing unrelated tables, or use a separate PostgreSQL schema |
+| Tables present, no `schema_migrations` | Stop and compare the actual schema, constraints, triggers, and seed state against each migration. Table presence alone is not enough to baseline any version. |
+| Partial tables or partial migration effects | Stop and determine the exact applied state. Only baseline a version after verifying all of its effects; otherwise use a reviewed recovery plan. |
+| `schema_migrations` present but empty | Review the schema and migration effects before running anything. Do not assume the database is empty. |
+| `schema_migrations` present with records | Verify recorded versions and actual database state before running the migration runner. |
+| Tables do not match CivicConnect schema | Do not delete or rename the tracking table or run migrations blindly. Have the database owner assess the conflict; use a separate database/schema if needed. |
 
 > [!IMPORTANT]
 > Do not assume that existing tables match the current migration SQL exactly.
 > Schema drift (added columns, changed constraints, different defaults) is common.
 > Inspect individual table definitions before baselining.
+> This guide's baseline SQL is a manual recovery procedure, not a routine setup
+> step. No migration baseline or live migration has been performed for the
+> reviewed project.
 
 ---
 
@@ -135,8 +155,11 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 ### 3b — Record the migrations that are already applied
 
-Insert only the version records that correspond to SQL you have **verified** is
-already reflected in the database schema.
+Only a database owner or authorized operator should insert a version record,
+after verifying that every schema/data effect of that migration is already
+present. A count of tables or seeded rows alone is insufficient. Migration
+`003_seed_data.sql` seeds roles, authorities, and categories; it does not seed
+emergency-resource records.
 
 ```sql
 -- Record migration 001 as applied (only if all tables from 001 are present)
@@ -221,15 +244,12 @@ AND    table_schema = 'public'
 ORDER  BY ordinal_position;
 ```
 
-If the table belongs to a different tool, rename it before running the CivicConnect
-migration runner:
-
-```sql
-ALTER TABLE schema_migrations RENAME TO schema_migrations_legacy;
-```
-
-Then re-run `node backend/src/scripts/migrate.js --status`. The runner will
-detect a clean database and bootstrap a fresh `schema_migrations` table.
+If the table may belong to a different tool, do not rename, drop, or replace it
+without an approved recovery plan. The CivicConnect runner may detect existing
+application tables and intentionally stop; changing the tracking table will
+not necessarily make the database safe to bootstrap. Preserve the existing
+history, inspect its owner and contents, and coordinate a reviewed migration
+recovery plan with the database owner.
 
 ---
 
