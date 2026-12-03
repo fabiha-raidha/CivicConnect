@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Citizen Portal - CivicConnect</title>
+    <link rel="stylesheet" href="../css/styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <header class="navbar">
+        <div class="nav-container">
+            <a href="../index.html" class="brand-logo">
+                <span class="brand-icon">&#127963;</span>
+                <span class="brand-text">Civic<strong>Connect</strong></span>
+                <span class="badge badge-tag">Citizen Portal</span>
+            </a>
+            <nav class="nav-links">
+                <a href="../index.html" class="nav-link">Home</a>
+                <span id="nav-user-name" class="nav-link font-semibold">Resident</span>
+                <button id="btn-logout" class="btn btn-sm btn-outline">Sign Out</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="container section">
+        <!-- Resident Profile Card -->
+        <div class="status-card" style="margin-bottom: 30px;">
+            <div class="status-header">
+                <div>
+                    <h2 id="profile-name">Resident Profile</h2>
+                    <p id="profile-email" class="status-subtitle">Loading verified profile...</p>
+                </div>
+                <span id="profile-role-badge" class="badge badge-tag">CITIZEN</span>
+            </div>
+            <div class="status-grid">
+                <div class="status-item">
+                    <span class="status-label">Residential Block</span>
+                    <span id="profile-block" class="status-value">-</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Phone Number</span>
+                    <span id="profile-phone" class="status-value">-</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Address Details</span>
+                    <span id="profile-address" class="status-value">-</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Account Jurisdiction</span>
+                    <span class="status-value">Bashundhara R/A (Dhaka)</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Functional Module Navigation Placeholders -->
+        <div class="section-header">
+            <h3>Citizen Services (Phase 3+ Upcoming)</h3>
+            <p>Your portal for issue reporting, community tracking, and safety notices</p>
+        </div>
+        <div class="portals-grid">
+            <div class="portal-card">
+                <div class="portal-icon">&#128221;</div>
+                <h3>Report an Issue (F01)</h3>
+                <p>Submit civic defects with GPS location and photo evidence inside Bashundhara R/A.</p>
+                <span class="badge badge-pending">Available in Phase 3</span>
+            </div>
+            <div class="portal-card">
+                <div class="portal-icon">&#128506;</div>
+                <h3>Geospatial Map (F02)</h3>
+                <p>Browse neighborhood complaints on interactive Leaflet OpenStreetMap.</p>
+                <span class="badge badge-pending">Available in Phase 3</span>
+            </div>
+            <div class="portal-card">
+                <div class="portal-icon">&#128680;</div>
+                <h3>Fire & Safety Module (F11)</h3>
+                <p>Report fire, gas leak, electrical risks, and view emergency assembly zones.</p>
+                <span class="badge badge-pending">Available in Phase 6</span>
+            </div>
+        </div>
+    </main>
+
+    <script src="../js/api.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            const token = window.API.getToken();
+            if (!token) {
+                // If not logged in, redirect to login
+                window.location.href = '../login.html';
+                return;
+            }
+
+            try {
+                const res = await window.API.auth.getProfile();
+                if (res.success && res.data.user) {
+                    const u = res.data.user;
+                    document.getElementById('nav-user-name').textContent = u.fullName || u.email;
+                    document.getElementById('profile-name').textContent = u.fullName || 'Resident Profile';
+                    document.getElementById('profile-email').textContent = u.email;
+                    document.getElementById('profile-block').textContent = u.residentialBlock || 'Not specified';
+                    document.getElementById('profile-phone').textContent = u.phoneNumber || 'Not specified';
+                    document.getElementById('profile-address').textContent = u.houseRoadInfo || 'Not specified';
+                    document.getElementById('profile-role-badge').textContent = u.role;
+                }
+            } catch (err) {
+                console.error('Failed to load profile:', err);
+                if (err.status === 401) {
+                    window.API.clearToken();
+                    window.location.href = '../login.html';
+                }
+            }
+
+            document.getElementById('btn-logout').addEventListener('click', () => {
+                window.API.clearToken();
+                window.location.href = '../index.html';
+            });
+        });
+    </script>
+</body>
+</html>

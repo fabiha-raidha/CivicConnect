@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BWA Moderator Dashboard - CivicConnect</title>
+    <link rel="stylesheet" href="../css/styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <header class="navbar">
+        <div class="nav-container">
+            <a href="../index.html" class="brand-logo">
+                <span class="brand-icon">&#127963;</span>
+                <span class="brand-text">Civic<strong>Connect</strong></span>
+                <span class="badge badge-tag" style="background:#dbeafe; color:#1e40af;">BWA Moderator</span>
+            </a>
+            <nav class="nav-links">
+                <a href="../index.html" class="nav-link">Home</a>
+                <span id="nav-officer-name" class="nav-link font-semibold">Moderator</span>
+                <button id="btn-logout" class="btn btn-sm btn-outline">Sign Out</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="container section">
+        <div class="status-card" style="margin-bottom: 30px;">
+            <div class="status-header">
+                <div>
+                    <h2>Bashundhara Welfare Association (BWA) Workspace</h2>
+                    <p class="status-subtitle">Authorized community moderation, issue verification, and municipal escalation</p>
+                </div>
+                <span class="badge badge-online">Jurisdiction: BWA Internal</span>
+            </div>
+            <div class="status-grid">
+                <div class="status-item">
+                    <span class="status-label">Active Authority</span>
+                    <span class="status-value">BWA (Bashundhara R/A)</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Assigned Officer</span>
+                    <span id="officer-name" class="status-value">-</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Moderation Privileges</span>
+                    <span class="status-value">Verify, Reject, Assign to DNCC</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Jurisdictional Boundary</span>
+                    <span class="status-value">Cannot resolve municipal DNCC complaints</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="portal-card">
+            <h3>Triage & Verification Queue (F04 / F05)</h3>
+            <p>Moderation controls to verify resident claims, request additional evidence, or escalate eligible issues to DNCC.</p>
+            <span class="badge badge-pending">Full Moderation Controls Activated in Phase 4</span>
+        </div>
+    </main>
+
+    <script src="../js/api.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            const token = window.API.getToken();
+            if (!token) {
+                window.location.href = '../login.html';
+                return;
+            }
+            try {
+                const res = await window.API.auth.getProfile();
+                if (res.success && res.data.user) {
+                    const u = res.data.user;
+                    if (u.role !== 'BWA_ADMIN' && u.role !== 'PLATFORM_ADMIN') {
+                        alert('Access Denied: BWA Moderator privileges required.');
+                        window.location.href = '../index.html';
+                        return;
+                    }
+                    document.getElementById('nav-officer-name').textContent = u.fullName || u.email;
+                    document.getElementById('officer-name').textContent = u.fullName || u.email;
+                }
+            } catch (err) {
+                window.location.href = '../login.html';
+            }
+
+            document.getElementById('btn-logout').addEventListener('click', () => {
+                window.API.clearToken();
+                window.location.href = '../index.html';
+            });
+        });
+    </script>
+</body>
+</html>

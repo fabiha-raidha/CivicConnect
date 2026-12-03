@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign In - CivicConnect</title>
+    <link rel="stylesheet" href="css/styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Supabase JS Client SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="auth-body">
+    <div class="auth-container">
+        <div class="auth-header">
+            <a href="index.html" class="brand-logo justify-center">
+                <span class="brand-icon">&#127963;</span>
+                <span class="brand-text">Civic<strong>Connect</strong></span>
+            </a>
+            <h2>Welcome Back</h2>
+            <p>Access your Bashundhara R/A portal</p>
+        </div>
+
+        <div id="auth-alert" class="alert hidden" style="margin-bottom: 20px; padding: 12px; border-radius: 6px; font-size: 0.875rem;"></div>
+
+        <form id="login-form" class="auth-form">
+            <div class="form-group">
+                <label for="email">Email Address</label>
+                <input type="email" id="email" class="form-control" placeholder="resident@bashundhara.com" required>
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" class="form-control" placeholder="••••••••" required>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" id="btn-submit" class="btn btn-primary btn-block btn-lg">Sign In</button>
+            </div>
+
+            <div class="auth-footer">
+                <p>New resident in Bashundhara? <a href="register.html">Create an account</a></p>
+                <p><a href="index.html">&larr; Back to Home</a></p>
+            </div>
+        </form>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script>
+        const loginForm = document.getElementById('login-form');
+        const authAlert = document.getElementById('auth-alert');
+        const btnSubmit = document.getElementById('btn-submit');
+
+        function showAlert(msg, isError = true) {
+            authAlert.className = isError ? 'alert badge-offline' : 'alert badge-online';
+            authAlert.style.display = 'block';
+            authAlert.textContent = msg;
+        }
+
+        async function getSupabaseClient() {
+            const cfg = await window.API.getConfig();
+            if (window.supabase && cfg?.url && cfg?.publishableKey) {
+                return window.supabase.createClient(cfg.url, cfg.publishableKey);
+            }
+            return null;
+        }
+
+        loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('email').value.trim();
+            const password = document.getElementById('password').value;
+
+            btnSubmit.disabled = true;
+            btnSubmit.textContent = 'Verifying credentials...';
+            authAlert.style.display = 'none';
+
+            try {
+                const sbClient = await getSupabaseClient();
+
+                if (!sbClient) {
+                    showAlert('Supabase configuration pending. Please configure SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in .env to enable authentication.', true);
+                    btnSubmit.disabled = false;
+                    btnSubmit.textContent = 'Sign In';
+                    return;
+                }
+
+                const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+                if (error) throw error;
+
+                if (!data.session?.access_token) {
+                    throw new Error('Authentication succeeded but no active session token was returned. If email confirmation is enabled, please verify your email first.');
+                }
+
+                const accessToken = data.session.access_token;
+
+                // Store verified token in client session
+                window.API.setToken(accessToken);
+
+                // Fetch verified user profile and role from backend Express
+                const profileRes = await window.API.auth.getProfile();
+                const role = profileRes.data?.user?.role || 'CITIZEN';
+
+                // Route to appropriate authorized portal
+                if (role === 'BWA_ADMIN') {
+                    window.location.href = 'bwa/index.html';
+                } else if (role === 'DNCC_OFFICER') {
+                    window.location.href = 'dncc/index.html';
+                } else if (role === 'PLATFORM_ADMIN') {
+                    window.location.href = 'admin/index.html';
+                } else {
+                    window.location.href = 'citizen/index.html';
+                }
+            } catch (err) {
+                console.error('Sign-in error:', err);
+                showAlert(err.message || 'Invalid email or password.', true);
+                btnSubmit.disabled = false;
+                btnSubmit.textContent = 'Sign In';
+            }
+        });
+    </script>
+</body>
+</html>

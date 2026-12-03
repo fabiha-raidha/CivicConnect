@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Platform Administrator Console - CivicConnect</title>
+    <link rel="stylesheet" href="../css/styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <header class="navbar">
+        <div class="nav-container">
+            <a href="../index.html" class="brand-logo">
+                <span class="brand-icon">&#9881;</span>
+                <span class="brand-text">Civic<strong>Connect</strong></span>
+                <span class="badge badge-tag" style="background:#fee2e2; color:#991b1b;">Platform Admin</span>
+            </a>
+            <nav class="nav-links">
+                <a href="../index.html" class="nav-link">Home</a>
+                <span id="nav-admin-name" class="nav-link font-semibold">Super Admin</span>
+                <button id="btn-logout" class="btn btn-sm btn-outline">Sign Out</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="container section">
+        <div class="status-card" style="margin-bottom: 30px;">
+            <div class="status-header">
+                <div>
+                    <h2>Platform Administrator Control Console</h2>
+                    <p class="status-subtitle">System governance, user role assignments, authority configurations, and audit log monitoring</p>
+                </div>
+                <span class="badge badge-online">Platform Privileges Active</span>
+            </div>
+            <div class="status-grid">
+                <div class="status-item">
+                    <span class="status-label">Role</span>
+                    <span class="status-value">PLATFORM_ADMIN</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Audit Log Mode</span>
+                    <span class="status-value">Append-Only (Tamper Resistant)</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Administrative Scope</span>
+                    <span class="status-value">Users, Authorities, Global Security</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Jurisdiction Isolation</span>
+                    <span class="status-value">Enforced across BWA & DNCC</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="portals-grid">
+            <div class="portal-card">
+                <div class="portal-icon">&#128101;</div>
+                <h3>User & Role Management</h3>
+                <p>Assign elevated administrative roles (BWA Moderator, DNCC Officer) and link verified authority IDs.</p>
+                <span class="badge badge-pending">Console Actions Activated in Phase 8</span>
+            </div>
+            <div class="portal-card">
+                <div class="portal-icon">&#128220;</div>
+                <h3>System Audit Logs</h3>
+                <p>Inspect immutable audit records of all role changes, moderation decisions, and sensitive handoffs.</p>
+                <span class="badge badge-pending">Audit Viewer Activated in Phase 8</span>
+            </div>
+            <div class="portal-card">
+                <div class="portal-icon">&#128737;</div>
+                <h3>Geographic Boundaries</h3>
+                <p>Upload and activate the approved Bashundhara R/A boundary polygon when finalized.</p>
+                <span class="badge badge-pending">Boundary Engine Ready</span>
+            </div>
+        </div>
+    </main>
+
+    <script src="../js/api.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            const token = window.API.getToken();
+            if (!token) {
+                window.location.href = '../login.html';
+                return;
+            }
+            try {
+                const res = await window.API.auth.getProfile();
+                if (res.success && res.data.user) {
+                    const u = res.data.user;
+                    if (u.role !== 'PLATFORM_ADMIN') {
+                        alert('Access Denied: Platform Administrator privileges required.');
+                        window.location.href = '../index.html';
+                        return;
+                    }
+                    document.getElementById('nav-admin-name').textContent = u.fullName || u.email;
+                }
+            } catch (err) {
+                window.location.href = '../login.html';
+            }
+
+            document.getElementById('btn-logout').addEventListener('click', () => {
+                window.API.clearToken();
+                window.location.href = '../index.html';
+            });
+        });
+    </script>
+</body>
+</html>

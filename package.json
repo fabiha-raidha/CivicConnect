@@ -1,0 +1,14 @@
+{
+  "name": "civicconnect",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CivicConnect - Bashundhara R/A Community Reporting & Safety Platform",
+  "scripts": {
+    "start": "npm --prefix backend start",
+    "dev": "npm --prefix backend run dev",
+    "test": "npm --prefix backend test",
+    "migrate": "npm --prefix backend run migrate",
+    "migrate:status": "npm --prefix backend run migrate:status",
+    "backend:install": "npm --prefix backend install"
+  }
+}

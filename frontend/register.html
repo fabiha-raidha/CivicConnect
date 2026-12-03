@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Citizen Registration - CivicConnect</title>
+    <link rel="stylesheet" href="css/styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Supabase JS Client SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="auth-body">
+    <div class="auth-container">
+        <div class="auth-header">
+            <a href="index.html" class="brand-logo justify-center">
+                <span class="brand-icon">&#127963;</span>
+                <span class="brand-text">Civic<strong>Connect</strong></span>
+            </a>
+            <h2>Resident Registration</h2>
+            <p>Join the Bashundhara R/A community network</p>
+        </div>
+
+        <div id="reg-alert" class="alert hidden" style="margin-bottom: 20px; padding: 12px; border-radius: 6px; font-size: 0.875rem;"></div>
+
+        <form id="register-form" class="auth-form">
+            <div class="form-group">
+                <label for="fullname">Full Name</label>
+                <input type="text" id="fullname" class="form-control" placeholder="Dr. / Mr. / Ms. Resident" required>
+            </div>
+
+            <div class="form-group">
+                <label for="email">Email Address</label>
+                <input type="email" id="email" class="form-control" placeholder="resident@bashundhara.com" required>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group col-half">
+                    <label for="block">Bashundhara Block</label>
+                    <select id="block" class="form-control" required>
+                        <option value="">Select Block</option>
+                        <option value="Block A">Block A</option>
+                        <option value="Block B">Block B</option>
+                        <option value="Block C">Block C</option>
+                        <option value="Block D">Block D</option>
+                        <option value="Block E">Block E</option>
+                        <option value="Block F">Block F</option>
+                        <option value="Block G">Block G</option>
+                        <option value="Block H">Block H</option>
+                        <option value="Block I">Block I</option>
+                        <option value="Block J">Block J</option>
+                        <option value="Block K">Block K</option>
+                        <option value="Block L">Block L</option>
+                        <option value="Block M">Block M</option>
+                    </select>
+                </div>
+                <div class="form-group col-half">
+                    <label for="phone">Phone Number</label>
+                    <input type="tel" id="phone" class="form-control" placeholder="+8801700000000" required>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="road">House & Road Details</label>
+                <input type="text" id="road" class="form-control" placeholder="House 12, Road 4, Sector..." required>
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password (Minimum 8 Characters)</label>
+                <input type="password" id="password" class="form-control" placeholder="••••••••" minlength="8" required>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" id="btn-submit" class="btn btn-primary btn-block btn-lg">Create Citizen Account</button>
+            </div>
+
+            <div class="auth-footer">
+                <p>Already have an account? <a href="login.html">Sign In</a></p>
+                <p><a href="index.html">&larr; Back to Home</a></p>
+            </div>
+        </form>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script>
+        const regForm = document.getElementById('register-form');
+        const regAlert = document.getElementById('reg-alert');
+        const btnSubmit = document.getElementById('btn-submit');
+
+        function showAlert(msg, isError = true) {
+            regAlert.className = isError ? 'alert badge-offline' : 'alert badge-online';
+            regAlert.style.display = 'block';
+            regAlert.textContent = msg;
+        }
+
+        async function getSupabaseClient() {
+            const cfg = await window.API.getConfig();
+            if (window.supabase && cfg?.url && cfg?.publishableKey) {
+                return window.supabase.createClient(cfg.url, cfg.publishableKey);
+            }
+            return null;
+        }
+
+        regForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fullname = document.getElementById('fullname').value.trim();
+            const email = document.getElementById('email').value.trim();
+            const block = document.getElementById('block').value;
+            const phone = document.getElementById('phone').value.trim();
+            const road = document.getElementById('road').value.trim();
+            const password = document.getElementById('password').value;
+
+            btnSubmit.disabled = true;
+            btnSubmit.textContent = 'Creating account...';
+            regAlert.style.display = 'none';
+
+            try {
+                const sbClient = await getSupabaseClient();
+
+                if (!sbClient) {
+                    showAlert('Supabase configuration pending. Please configure SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in .env to enable account registration.', true);
+                    btnSubmit.disabled = false;
+                    btnSubmit.textContent = 'Create Citizen Account';
+                    return;
+                }
+
+                const { data, error } = await sbClient.auth.signUp({
+                    email,
+                    password,
+                    options: {
+                        data: { full_name: fullname }
+                    }
+                });
+
+                if (error) throw error;
+
+                    // Check email confirmation behavior:
+                    // If Supabase has email confirmations enabled, user must confirm email before session is active
+                    if (!data.session && data.user) {
+                        showAlert('Registration successful! Please check your email inbox to confirm your account before logging in.', false);
+                        btnSubmit.disabled = false;
+                        btnSubmit.textContent = 'Account Created';
+                        return;
+                    }
+
+                    // If session is returned immediately (confirmations disabled for dev)
+                    const token = data.session.access_token;
+                    window.API.setToken(token);
+
+                    // Sync profile with Express backend (enforces CITIZEN role, records block)
+                    await window.API.auth.syncProfile({
+                        full_name: fullname,
+                        phone_number: phone,
+                        residential_block: block,
+                        house_road_info: road
+                    });
+
+                    window.location.href = 'citizen/index.html';
+                } else {
+                    showAlert('Supabase project configuration pending in .env. Please configure SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY to register live accounts.', true);
+                    btnSubmit.disabled = false;
+                    btnSubmit.textContent = 'Create Citizen Account';
+                }
+            } catch (err) {
+                console.error('Registration error:', err);
+                showAlert(err.message || 'Registration failed. Please try again.', true);
+                btnSubmit.disabled = false;
+                btnSubmit.textContent = 'Create Citizen Account';
+            }
+        });
+    </script>
+</body>
+</html>

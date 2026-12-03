@@ -1,0 +1,36 @@
+{
+  "name": "civicconnect-backend",
+  "version": "1.0.0",
+  "description": "CivicConnect REST API Backend for Bashundhara R/A Community Issue & Safety Management",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "node tests/auth.test.js",
+    "migrate": "node src/scripts/migrate.js",
+    "migrate:status": "node src/scripts/migrate.js --status"
+  },
+  "keywords": [
+    "civicconnect",
+    "express",
+    "api",
+    "bashundhara",
+    "community",
+    "safety"
+  ],
+  "author": "CivicConnect Team",
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jose": "^6.2.18",
+    "morgan": "^1.10.0",
+    "pg": "^8.23.1",
+    "serverless-http": "^3.2.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9",
+    "supertest": "^7.3.2"
+  }
+}

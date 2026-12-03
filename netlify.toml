@@ -1,0 +1,16 @@
+[build]
+  publish = "frontend"
+  functions = "backend/netlify/functions"
+
+# Route API requests to the Netlify Serverless Function
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+
+# Route all other frontend navigation to index.html if needed
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+  conditions = {Role = ["*"]}
