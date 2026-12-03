@@ -1,171 +1,184 @@
-# CivicConnect - Community Issue Reporting & Public Safety Platform
-### Exclusive to Bashundhara Residential Area (Bashundhara R/A), Dhaka, Bangladesh
+# CivicConnect
 
----
+CivicConnect is a community issue-reporting and public-safety platform for residents and governing authorities in Bashundhara Residential Area (Bashundhara R/A), Dhaka, Bangladesh. It is designed to support jurisdiction separation between the Bashundhara Welfare Association (BWA) and Dhaka North City Corporation (DNCC).
 
-## 1. Project Overview
-**CivicConnect** is a full-stack, database-driven community issue reporting and public safety management platform engineered exclusively for the residents and governing bodies of Bashundhara Residential Area (Bashundhara R/A), Dhaka.
+The approved scope includes all 13 modules listed below. The project currently contains the application foundation, authentication/profile baseline, and database structures; most civic workflows remain planned.
 
-The platform provides a unified civic portal while maintaining strict administrative separation between two independent authorities:
-1. **Bashundhara Welfare Association (BWA):** Internal community governance, local maintenance, report verification, and escalation.
-2. **Dhaka North City Corporation (DNCC):** Statutory municipal authority handling large-scale drainage, arterial roads, and municipal waste management.
+## Geographic and authority scope
 
-In addition to civic complaints, CivicConnect features a dedicated **Fire Safety & Hazard Management Module** for logging verified safety risks, danger zone perimeters, and locating emergency resources.
+- The intended service area is Bashundhara R/A, including Blocks A–M. An approved boundary polygon has not been supplied, and geographic enforcement is disabled.
+- BWA is intended to handle community-level issues and moderation.
+- DNCC is intended to handle municipal issues formally assigned to it.
+- Supabase Auth verifies identities; server-side user role and authority context is obtained from PostgreSQL records, not frontend-supplied role values.
+- CivicConnect is not an emergency dispatch service. The planned safety module must direct users to emergency services for active emergencies.
 
----
+## Approved functional modules and current state
 
-## 2. Technology Stack
+| ID | Approved module | Current implementation state |
+|---|---|---|
+| F01 | Community Issue Reporting & Submission | **Database foundation only.** Report, category, and image tables exist; there is no report submission API or form. |
+| F02 | Geospatial Issue Discovery | **Database foundation only.** Report coordinates are represented in the schema; there is no map or map API. |
+| F03 | Advanced Report Search & Filtering | **Database foundation only.** Report fields and indexes provide a base; there is no search/filter API or interface. |
+| F04 | Report Verification & Moderation | **Database foundation only.** Verification records are represented in the schema; no moderation workflow exists. |
+| F05 | Complaint Assignment & Escalation | **Database foundation only.** Assignment records are represented in the schema; no handoff workflow exists. |
+| F06 | Issue Lifecycle & Resolution Management | **Database foundation only.** Status history is represented in the schema; there are no lifecycle transition APIs. |
+| F07 | Community Engagement & Feedback | **Database foundation only.** Comment, support, and feedback tables exist; the workflows are not implemented. |
+| F08 | Notification & Alert Management | **Database foundation only.** A notifications table exists; there is no notification service or user-facing center. |
+| F09 | Analytics & Performance Monitoring | **Database foundation only.** Existing data could support later metrics; no analytics queries or dashboards exist. |
+| F10 | User Profile & Personal Report Management | **Partially implemented.** Authentication/profile sync, retrieval, and profile updates exist. They are not verified against live Supabase/PostgreSQL; personal reports, supported issues, and notification preferences are not implemented. |
+| F11 | Fire Incident & Safety Hazard Reporting | **Database foundation only.** Incident and image tables exist; there is no reporting workflow or emergency advisory. |
+| F12 | Danger Zone Mapping & Hazard Identification | **Database foundation only.** Hazard-zone structures exist; there is no authority approval or public mapping workflow. |
+| F13 | Emergency Access & Safety Resource Locator | **Database foundation only.** A resource table exists, but no directory workflow is implemented and seed migrations currently add no resource records. |
 
-- **Frontend:**
-  - HTML5, CSS3, Vanilla JavaScript (Modern ES6+)
-  - Direct DOM manipulation (No front-end framework dependencies)
-  - Leaflet.js & OpenStreetMap (Geospatial mapping)
-  - Chart.js (Analytics & metrics)
-- **Backend:**
-  - Node.js (v20+) & Express.js
-  - RESTful API Architecture
-  - `serverless-http` for Netlify Functions deployment
-  - Centralized error handling and request logging (`morgan`)
-- **Database & Storage:**
-  - PostgreSQL (Supabase Free Tier)
-  - Supabase Storage Free Tier (Secure photographic evidence storage)
-  - Relational schema with UUID primary keys and foreign key constraints
-- **Deployment:**
-  - Netlify Free Tier (Static frontend + Serverless backend functions)
+No functional module is complete. These classifications describe source/schema state, not a live database or deployed application. No approved module has been removed or reduced.
 
----
+## Implementation and test status
 
-## 3. Directory Structure
+### Implemented and locally tested
 
-```
-civicconnect/
-│
-├── frontend/                     # Pure Vanilla HTML5/CSS3/JavaScript Frontend
-│   ├── index.html                # Platform landing & portal selector
-│   ├── login.html                # Unified login with role selector
-│   ├── register.html             # Resident registration (Block A-M)
-│   ├── citizen/                  # Citizen portal interface
-│   ├── bwa/                      # BWA Moderator dashboard
-│   ├── dncc/                     # City Corporation (DNCC) dashboard
-│   ├── admin/                    # Platform Administrator console
-│   ├── css/
-│   │   └── styles.css            # Custom CSS styling (responsive, modern)
-│   ├── js/
-│   │   ├── api.js                # Reusable Fetch API HTTP client
-│   │   └── main.js               # Page initialization & health status logic
-│   └── assets/                   # Static images, icons, and logos
-│
-├── backend/                      # Express.js REST API Backend
+- Express application, local server, health/config endpoints, request handling, and Netlify Function wrapper.
+- Authentication/RBAC baseline, profile APIs, and server-side role/authority lookup.
+- Offline authentication/security tests using local generated signing keys and an in-memory database mock.
+- Migration-runner tests using a simulated PostgreSQL client.
+
+The auth/security test suite reports **49 passing tests**; the migration-runner simulation reports **14 passing tests**. These tests do not verify a real PostgreSQL database, Supabase Auth, Supabase Storage, or a Netlify deployment.
+
+### Implemented but not integration-tested
+
+- Login and registration pages use the Supabase JavaScript client, and the backend verifies Supabase JWTs using its JWKS endpoint.
+- Profile synchronization and retrieval connect the auth flow to PostgreSQL in source.
+- Live Supabase credentials, email confirmation, PostgreSQL connectivity, database CA configuration, and deployed function behavior have not been verified.
+
+### Planned or not implemented
+
+- Functional workflows for F01–F09 and F11–F13, and personal report management/preferences within F10.
+- Leaflet/OpenStreetMap map views and Chart.js analytics. These are planned client technologies, not currently implemented features.
+- Image upload/storage, approved Bashundhara boundary data, server-side point-in-polygon enforcement, verified emergency-resource records, and full authority dashboards.
+
+## Architecture and technology
+
+- **Frontend:** HTML, CSS, and vanilla JavaScript; Supabase Auth browser client.
+- **Backend:** Node.js 20 and Express.js, deployed through Netlify Functions using `serverless-http`.
+- **Database/authentication:** Supabase PostgreSQL and Supabase Auth; the backend uses `pg` and verifies Supabase JWTs.
+- **Maps and charts:** Leaflet with OpenStreetMap and Chart.js are planned for the approved modules; neither is currently wired into the frontend.
+- **Hosting:** Netlify serves the static frontend and the API Function.
+- **Object storage:** Photo upload/storage integration is not implemented.
+
+## Project structure
+
+```text
+CivicConnect/
+├── backend/
+│   ├── netlify/functions/api.js
 │   ├── src/
-│   │   ├── config/
-│   │   │   └── env.js            # Environment config & safe fallbacks
-│   │   ├── routes/
-│   │   │   └── health.routes.js  # GET /api/health endpoint
-│   │   ├── controllers/          # Request handling logic
-│   │   ├── services/             # Business logic layer
-│   │   ├── middleware/
-│   │   │   ├── errorHandler.js   # Centralized error formatting
-│   │   │   └── notFoundHandler.js# 404 handler
-│   │   ├── validators/           # Payload & geographic validators
-│   │   └── utils/                # Helper functions
-│   ├── netlify/
-│   │   └── functions/
-│   │       └── api.js            # Netlify Serverless Function wrapper
-│   ├── app.js                    # Express application configuration
-│   ├── server.js                 # Local server entry point (port 5000)
-│   └── package.json              # Backend dependencies and scripts
-│
-├── database/                     # PostgreSQL Migrations & Schemas
-│   ├── schema.sql                # 20 relational database tables & indexes
-│   ├── seed.sql                  # Initial roles, authorities, and categories
-│   └── migrations/               # Incremental schema evolution scripts
-│
-├── docs/                         # Engineering Documentation
-│   ├── FRS.md                    # Functional Requirements Specification
-│   ├── ERD.md                    # Entity-Relationship Diagram & dictionary
-│   ├── API-documentation.md      # REST API endpoints & schemas
-│   └── test-cases.md             # Quality assurance and verification tests
-│
-├── netlify.toml                  # Netlify deployment & redirect rules
-├── .env.example                  # Environment variable template
-├── .gitignore                    # Version control exclusion rules
-└── README.md                     # Project documentation (this file)
+│   │   ├── config/ controllers/ middleware/ routes/
+│   │   ├── scripts/ services/ utils/ validators/
+│   ├── tests/
+│   ├── app.js
+│   ├── package.json
+│   └── package-lock.json
+├── database/
+│   ├── migrations/                 # Ordered migration source
+│   ├── schema.sql                  # Consolidated reference schema
+│   └── seed.sql
+├── docs/
+├── frontend/
+│   ├── admin/ bwa/ citizen/ dncc/
+│   ├── css/
+│   ├── js/
+│   ├── index.html
+│   ├── login.html
+│   └── register.html
+├── .env.example
+├── .gitignore
+├── netlify.toml
+├── package.json
+└── README.md
 ```
 
----
+The backend owns runtime dependencies and its lockfile. There is no root dependency lockfile. The migration runner uses `database/migrations/`; `schema.sql` is a consolidated reference and is not the deployment command.
 
-## 4. Local Development & Installation Instructions
+## Local setup
 
 ### Prerequisites
-- Node.js (v18.0.0 or higher recommended)
-- Git
 
-### Installation Steps
+- Node.js 20 or later
+- npm and Git
+- A configured Supabase project for live sign-in and database-backed behavior
 
-1. **Clone the repository:**
-   ```bash
-   git clone <repo-url>
-   cd CivicConnect
-   ```
+### Install and configure
 
-2. **Install backend dependencies:**
-   ```bash
-   cd backend
-   npm install
-   ```
+From the repository root in PowerShell:
 
-3. **Configure Environment Variables:**
-   - Copy `.env.example` to `.env`:
-     ```bash
-     cp .env.example .env
-     ```
-   - For local foundation testing, default values in `backend/src/config/env.js` allow the health check to run immediately without requiring Supabase credentials.
+```powershell
+Set-Location backend
+npm ci
+Set-Location ..
+Copy-Item .env.example .env
+```
 
-4. **Start the backend server:**
-   ```bash
-   npm run dev
-   # Server will start at http://localhost:5000
-   ```
+Fill in the local `.env` values from your own Supabase project. Do not commit `.env`; `.env.example` contains placeholders and is intended to remain tracked.
 
-5. **Open the frontend:**
-   - Simply open `frontend/index.html` in your browser, or serve it using any local static file server (such as Live Server in VS Code, or `npx serve frontend`).
+### Run locally
 
----
+From the repository root:
 
-## 5. Environment Variables
+```powershell
+npm run dev
+```
 
-The project uses the following environment variables (detailed in `.env.example`):
+The API listens on the configured `PORT` (default `5000`). Open `frontend/index.html` directly or serve the `frontend` directory using a local static-file server. The browser API client targets `http://localhost:5000/api` on localhost.
 
-| Variable | Description | Default / Example |
-|----------|-------------|-------------------|
-| `PORT` | Local Express server port | `5000` |
-| `NODE_ENV` | Runtime environment (`development` / `production`) | `development` |
-| `CLIENT_URL` | Allowed origin for CORS | `http://localhost:3000` or `*` |
-| `SUPABASE_URL` | Supabase project URL (Free Tier) | `https://xyz.supabase.co` |
-| `SUPABASE_ANON_KEY` | Supabase public anonymous API key | Public token |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase private administrative key (Server-only!) | Private token |
-| `DATABASE_URL` | Direct PostgreSQL connection string | `postgresql://...` |
-| `JWT_SECRET` | Secret key for signing authentication tokens | 32+ character random string |
-| `ENFORCE_GEO_RESTRICTION` | Validate submissions against Bashundhara R/A bounds | `true` |
+Run the auth/security test suite from the repository root with:
 
----
+```powershell
+npm test
+```
 
-## 6. Current Development Status & Roadmap
+The migration-runner test is a simulation and can be run separately from `backend` using `node tests/migrate.test.js`. Neither suite proves live database or Supabase integration.
 
-### Phase 1: Foundation (COMPLETED)
-- [x] Complete project folder structure.
-- [x] Express.js modular backend setup with request logging (`morgan`).
-- [x] Centralized error-handling and 404 middleware.
-- [x] Health check endpoint (`GET /api/health`).
-- [x] Netlify Functions serverless wrapper (`backend/netlify/functions/api.js`).
-- [x] PostgreSQL relational database schema (20 entities) & seed data.
-- [x] Comprehensive documentation (FRS, ERD, API docs, Test plan).
-- [x] Modern, responsive frontend foundation with dynamic health check monitor.
+## Supabase configuration
 
-### Next Recommended Phases:
-- **Phase 2:** Authentication & RBAC (Citizen registration, login, role separation for BWA, DNCC, and Admin).
-- **Phase 3:** Geographic Boundary Module & Bashundhara Polygon Validation.
-- **Phase 4:** Civic Issue Reporting (F01) & Interactive Map (F02) with Leaflet.
-- **Phase 5:** BWA Moderation (F04) & Inter-Authority Handoff to DNCC (F05).
-- **Phase 6:** Public Safety, Fire Hazard Reporting (F11), Danger Zones (F12), & Resource Locator (F13).
-- **Phase 7:** Analytics Dashboard (F09) with Chart.js.
+1. Create/configure a Supabase project and use its Project URL and publishable key.
+2. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for browser sign-in and the backend's public configuration endpoint. The code also accepts the legacy `SUPABASE_ANON_KEY` fallback.
+3. Configure `DATABASE_URL` for the backend's PostgreSQL connection.
+4. For remote PostgreSQL, keep certificate verification enabled (`DATABASE_SSL_REJECT_UNAUTHORIZED=true`, the default) and provide the Supabase CA using `SUPABASE_DB_CA_CERT` or a CA file path using `SUPABASE_DB_CA_PATH`.
+5. Have an authorized operator review and apply the migrations to the intended database. Migrations are not run by the Netlify build.
+
+Never put a service-role key, database password, or other private credential in frontend code or Git. The browser should receive only the public Supabase URL and publishable key.
+
+## Netlify deployment
+
+The root `netlify.toml` configures:
+
+- Build command: `npm --prefix backend ci`
+- Publish directory: `frontend`
+- Functions directory: `backend/netlify/functions`
+- Node.js runtime: 20
+- `/api/*` rewrite to the API Function, followed by a frontend fallback to `/index.html`
+
+The API Function imports the Express app and wraps it with `serverless-http`. The build command installs from the backend lockfile before Netlify packages the function.
+
+Connect the repository to Netlify with the repository root as the base directory. Configure these values in Netlify’s environment-variable settings:
+
+| Variable | Purpose |
+|---|---|
+| `NODE_ENV` | Set to `production` for Function runtime behavior and to keep test harness routes unregistered. |
+| `SUPABASE_URL` | Supabase project URL; also determines the backend JWKS issuer/URL. |
+| `SUPABASE_PUBLISHABLE_KEY` | Public key returned to the frontend for Supabase Auth. |
+| `DATABASE_URL` | PostgreSQL connection string used by the backend. |
+| `CLIENT_URL` | Exact deployed frontend origin for CORS; use the actual Netlify site origin. |
+| `SUPABASE_DB_CA_CERT` or `SUPABASE_DB_CA_PATH` | CA certificate configuration for verified remote PostgreSQL TLS, as appropriate to the deployment. |
+| `DATABASE_SSL_REJECT_UNAUTHORIZED` | Keep `true` for remote/production connections. |
+| `ENFORCE_GEO_RESTRICTION` | Keep `false` until an approved boundary and enforcement implementation exist. |
+
+Do not add real values to `netlify.toml`, README, or frontend files. Verify the Netlify build log, deployed static pages, API Function, and database connectivity separately after configuring the project. The health endpoint currently reports configuration/pool status, not proof of a successful database query; no deployment has been verified by this repository review.
+
+## Remaining work before production
+
+- Configure and verify Supabase Auth and PostgreSQL integrations in an authorized environment.
+- Review/apply migrations separately and verify the resulting database.
+- Obtain and approve the Bashundhara boundary polygon before enabling geographic enforcement.
+- Implement the approved module workflows without reducing the 13-module scope.
+- Add verified emergency-resource records and complete end-to-end testing.
+- Perform a real Netlify build and deployment smoke test; this README/configuration review is not a deployment result.

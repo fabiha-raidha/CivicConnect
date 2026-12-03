@@ -1,6 +1,10 @@
 [build]
+  command = "npm --prefix backend ci"
   publish = "frontend"
   functions = "backend/netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "20"
 
 # Route API requests to the Netlify Serverless Function
 [[redirects]]
@@ -13,4 +17,3 @@
   from = "/*"
   to = "/index.html"
   status = 200
-  conditions = {Role = ["*"]}
