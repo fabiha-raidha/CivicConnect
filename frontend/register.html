@@ -155,11 +155,6 @@
                     });
 
                     window.location.href = 'citizen/index.html';
-                } else {
-                    showAlert('Supabase project configuration pending in .env. Please configure SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY to register live accounts.', true);
-                    btnSubmit.disabled = false;
-                    btnSubmit.textContent = 'Create Citizen Account';
-                }
             } catch (err) {
                 console.error('Registration error:', err);
                 showAlert(err.message || 'Registration failed. Please try again.', true);
