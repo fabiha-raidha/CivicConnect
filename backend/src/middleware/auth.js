@@ -1,15 +1,22 @@
-const jose = require('jose');
 const config = require('../config/env');
 const db = require('../config/db');
+const createJoseLoader = require('../utils/joseLoader');
 
-// Remote JWKS Set Cache for Supabase Asymmetric Keys
+const loadJose = createJoseLoader();
 let remoteJWKS = null;
-if (config.supabase.jwksUri) {
-  try {
-    remoteJWKS = jose.createRemoteJWKSet(new URL(config.supabase.jwksUri));
-  } catch (err) {
-    console.error('[JWKS Init Error]:', err.message);
+
+async function initializeRemoteJWKS() {
+  if (remoteJWKS) {
+    return remoteJWKS;
   }
+
+  if (!config.supabase.jwksUri) {
+    throw new Error('No JWKS key set configured on server');
+  }
+
+  const jose = await loadJose();
+  remoteJWKS = jose.createRemoteJWKSet(new URL(config.supabase.jwksUri));
+  return remoteJWKS;
 }
 
 // Custom JWKS resolver for testing or local simulation
@@ -22,6 +29,14 @@ class TokenVerificationError extends Error {
   constructor(cause) {
     super('Token verification failed');
     this.name = 'TokenVerificationError';
+    this.cause = cause;
+  }
+}
+
+class AuthenticationUnavailableError extends Error {
+  constructor(cause) {
+    super('JWKS key resolution failed');
+    this.name = 'AuthenticationUnavailableError';
     this.cause = cause;
   }
 }
@@ -51,24 +66,32 @@ async function verifyToken(req) {
   let payload = null;
 
   // 1. Verify via Remote JWKS or Custom JWKS Resolver
-  const keySet = customJWKSResolver || remoteJWKS;
-  if (keySet) {
-    const verifyOptions = {};
-    if (config.supabase.issuer) {
-      verifyOptions.issuer = config.supabase.issuer;
-    }
-    let verifyResult;
-    try {
-      verifyResult = await jose.jwtVerify(token, keySet, verifyOptions);
-    } catch (err) {
-      throw new TokenVerificationError(err);
-    }
-    payload = verifyResult.payload;
-  } else {
-    // If neither is configured (e.g. unconfigured dev environment without keys),
-    // reject token verification rather than blindly trusting unverified claims.
-    throw new TokenVerificationError(new Error('No JWKS key set configured on server'));
+  const keySet = customJWKSResolver || await initializeRemoteJWKS();
+  const jose = await loadJose();
+  const verifyOptions = {};
+  if (config.supabase.issuer) {
+    verifyOptions.issuer = config.supabase.issuer;
   }
+  const resolveKey = async (...args) => {
+    try {
+      return await keySet(...args);
+    } catch (err) {
+      if (err?.code === 'ERR_JWKS_NO_MATCHING_KEY') {
+        throw err;
+      }
+      throw new AuthenticationUnavailableError(err);
+    }
+  };
+  let verifyResult;
+  try {
+    verifyResult = await jose.jwtVerify(token, resolveKey, verifyOptions);
+  } catch (err) {
+    if (err instanceof AuthenticationUnavailableError) {
+      throw err;
+    }
+    throw new TokenVerificationError(err);
+  }
+  payload = verifyResult.payload;
 
   if (!payload || !payload.sub) {
     throw new TokenVerificationError(new Error('Token is missing its subject claim'));

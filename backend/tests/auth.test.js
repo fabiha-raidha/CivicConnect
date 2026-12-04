@@ -1,9 +1,9 @@
-const jose = require('jose');
 const request = require('supertest');
 const express = require('express');
 const app = require('../app');
 const db = require('../src/config/db');
 const config = require('../src/config/env');
+const createJoseLoader = require('../src/utils/joseLoader');
 const { setCustomJWKSResolver, requireAuthority } = require('../src/middleware/auth');
 
 /**
@@ -29,6 +29,52 @@ async function runTests() {
       throw new Error(`Assertion failed: ${testName}`);
     }
   }
+
+  console.log('--- Group 0: jose Module Loader ---');
+  let joseImportAttempts = 0;
+  const loadedJoseModule = {};
+  const retryingJoseLoader = createJoseLoader(() => {
+    joseImportAttempts++;
+    if (joseImportAttempts === 1) {
+      return Promise.reject(new Error('simulated jose import failure'));
+    }
+    return Promise.resolve(loadedJoseModule);
+  });
+
+  let firstJoseImportFailed = false;
+  try {
+    await retryingJoseLoader();
+  } catch {
+    firstJoseImportFailed = true;
+  }
+  assert(firstJoseImportFailed, 'A failed jose import is reported to its caller');
+  assert(
+    await retryingJoseLoader() === loadedJoseModule && joseImportAttempts === 2,
+    'A later jose load retries after an import failure'
+  );
+  assert(
+    await retryingJoseLoader() === loadedJoseModule && joseImportAttempts === 2,
+    'A successful jose import is cached'
+  );
+
+  // Public routes must work before the ESM-only jose package is needed.
+  console.log('--- Group 1: Public Endpoints ---');
+  const healthResponse = await request(app).get('/api/health');
+  assert(healthResponse.status === 200, 'GET /api/health runs without authentication');
+
+  const configResponse = await request(app).get('/api/config');
+  assert(configResponse.status === 200, 'GET /api/config runs without authentication');
+  assert(
+    Object.keys(configResponse.body.data).sort().join(',') === 'supabasePublishableKey,supabaseUrl',
+    'GET /api/config returns only the public Supabase configuration fields'
+  );
+  assert(
+    configResponse.body.data.supabaseUrl === (config.supabase.url || null) &&
+    configResponse.body.data.supabasePublishableKey === (config.supabase.publishableKey || null),
+    'GET /api/config maps the Supabase environment configuration correctly'
+  );
+
+  const jose = await import('jose');
 
   // 1. Generate Asymmetric RSA Key Pair for Cryptographic Testing
   console.log('--- Setting up Asymmetric Key Pair (RS256) & Local JWKS ---');
@@ -90,6 +136,57 @@ async function runTests() {
     .get('/api/auth/me')
     .set('Authorization', `Bearer ${expiredToken}`);
   assert(res3.status === 401 && res3.body.error?.code === 'INVALID_TOKEN', 'Expired JWT signature is rejected with 401 Invalid Token');
+
+  const unknownKeyToken = await new jose.SignJWT({ email: 'resident@bashundhara.com' })
+    .setProtectedHeader({ alg: 'RS256', kid: 'unknown-test-key' })
+    .setSubject('usr-unknown-key-001')
+    .setIssuedAt()
+    .setExpirationTime('1h')
+    .sign(keyPair.privateKey);
+  const unknownKeyResponse = await request(app)
+    .get('/api/auth/me')
+    .set('Authorization', `Bearer ${unknownKeyToken}`);
+  assert(
+    unknownKeyResponse.status === 401 && unknownKeyResponse.body.error?.code === 'INVALID_TOKEN',
+    'JWTs without a matching JWKS key remain 401 Invalid Token'
+  );
+
+  const originalJwksUri = config.supabase.jwksUri;
+  let jwksInitializationFailure;
+  try {
+    setCustomJWKSResolver(null);
+    config.supabase.jwksUri = 'invalid-jwks-uri';
+    const token = await createSignedToken({ sub: 'usr-jwks-init-001', email: 'resident@bashundhara.com' });
+    jwksInitializationFailure = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+  } finally {
+    config.supabase.jwksUri = originalJwksUri;
+    setCustomJWKSResolver(testJWKS);
+  }
+  assert(
+    jwksInitializationFailure.status === 503 &&
+    jwksInitializationFailure.body.error?.code === 'AUTHENTICATION_UNAVAILABLE',
+    'JWKS initialization failures return 503 Authentication Unavailable'
+  );
+
+  let jwksResolverFailure;
+  try {
+    setCustomJWKSResolver(async () => {
+      throw new Error('simulated JWKS resolver failure');
+    });
+    const token = await createSignedToken({ sub: 'usr-jwks-fetch-001', email: 'resident@bashundhara.com' });
+    jwksResolverFailure = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+  } finally {
+    setCustomJWKSResolver(testJWKS);
+  }
+  assert(
+    jwksResolverFailure.status === 503 &&
+    jwksResolverFailure.body.error?.code === 'AUTHENTICATION_UNAVAILABLE',
+    'JWKS resolver failures return 503 Authentication Unavailable'
+  );
 
   // --------------------------------------------------------------------------
   // TEST 4: Citizen Registration & Profile Synchronization
