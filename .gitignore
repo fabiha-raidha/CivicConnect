@@ -24,3 +24,5 @@ Thumbs.db
 # Testing & Coverage
 coverage/
 dist/
+
+supabase-prod-ca.crt

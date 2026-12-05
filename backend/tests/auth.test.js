@@ -89,18 +89,24 @@ async function runTests() {
   console.log('Local JWKS Resolver configured with key ID:', publicJwk.kid);
 
   // Helper to create valid signed tokens
-  async function createSignedToken({ sub, email, expiresIn = '1h', issuer = null }) {
-    const signer = new jose.SignJWT({ email })
-      .setProtectedHeader({ alg: 'RS256', kid: 'civic-test-key-2026' })
-      .setSubject(sub)
-      .setIssuedAt()
-      .setExpirationTime(expiresIn);
+  async function createSignedToken({
+  sub,
+  email,
+  expiresIn = '1h',
+  issuer = config.supabase.issuer
+}) {
+  const signer = new jose.SignJWT({ email })
+    .setProtectedHeader({ alg: 'RS256', kid: 'civic-test-key-2026' })
+    .setSubject(sub)
+    .setIssuedAt()
+    .setExpirationTime(expiresIn);
 
-    if (issuer) {
-      signer.setIssuer(issuer);
-    }
-    return await signer.sign(keyPair.privateKey);
+  if (issuer) {
+    signer.setIssuer(issuer);
   }
+
+  return await signer.sign(keyPair.privateKey);
+}
 
   // --------------------------------------------------------------------------
   // TEST 1: Unauthenticated request to protected endpoint returns 401
