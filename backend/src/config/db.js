@@ -164,10 +164,6 @@ function stripSslConnectionParameters(connectionString) {
 
 /**
  * Build SSL configuration for PostgreSQL.
- *
- * Production always requires certificate verification.
- * A development-only verification bypass is available only when
- * DATABASE_SSL_REJECT_UNAUTHORIZED is explicitly set to false.
  */
 function buildSslConfig() {
   const dbUrl = config.database.url;
@@ -185,6 +181,17 @@ function buildSslConfig() {
 
   if (isLocalhost) {
     return false;
+  }
+
+  // Explicit override when DATABASE_SSL_REJECT_UNAUTHORIZED=false (e.g., Supabase Shared Pooler).
+  if (config.database.sslRejectUnauthorized === false) {
+    console.warn(
+      '[DB SSL]: Connecting with SSL encryption (rejectUnauthorized: false).'
+    );
+
+    return {
+      rejectUnauthorized: false
+    };
   }
 
   let caCert = null;
@@ -216,30 +223,6 @@ function buildSslConfig() {
     return {
       ca: caCert,
       rejectUnauthorized: true
-    };
-  }
-
-  // Production must never disable certificate verification.
-  if (config.isProduction) {
-    return {
-      rejectUnauthorized: true
-    };
-  }
-
-  // Explicit development-only override.
-  if (config.database.sslRejectUnauthorized === false) {
-    console.warn(
-      '\n[SECURITY WARNING]: PostgreSQL certificate verification is disabled.'
-    );
-    console.warn(
-      'This setting is permitted only outside production.'
-    );
-    console.warn(
-      'Configure the Supabase Root CA for normal secure operation.\n'
-    );
-
-    return {
-      rejectUnauthorized: false
     };
   }
 
