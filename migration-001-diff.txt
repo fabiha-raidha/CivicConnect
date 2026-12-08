@@ -1,0 +1,31 @@
+﻿diff --git a/database/migrations/001_initial_schema.sql b/database/migrations/001_initial_schema.sql
+index a1a4b47..0cb4313 100644
+--- a/database/migrations/001_initial_schema.sql
++++ b/database/migrations/001_initial_schema.sql
+@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS assignments (
+ 
+ CREATE TABLE IF NOT EXISTS report_status_history (
+     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+-    report_id UUID NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
++    report_id UUID NOT NULL REFERENCES reports(id) ON DELETE RESTRICT,
+     previous_status VARCHAR(50),
+     new_status VARCHAR(50) NOT NULL,
+     changed_by_user_id UUID NOT NULL REFERENCES users(id),
+@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS notifications (
+ 
+ CREATE TABLE IF NOT EXISTS audit_logs (
+     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+-    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
++    user_id UUID REFERENCES users(id) ON DELETE RESTRICT,
+     action VARCHAR(100) NOT NULL,
+     entity_type VARCHAR(50),
+     entity_id UUID,
+@@ -231,7 +231,7 @@ CREATE TABLE IF NOT EXISTS emergency_resources (
+     secondary_phone VARCHAR(50),
+     latitude DECIMAL(10, 8) NOT NULL,
+     longitude DECIMAL(11, 8) NOT NULL,
+-    is_verified BOOLEAN DEFAULT TRUE,
++    is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+     operational_hours VARCHAR(100) DEFAULT '24/7',
+     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP

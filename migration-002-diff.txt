@@ -1,0 +1,154 @@
+﻿diff --git a/database/migrations/002_security_refinements.sql b/database/migrations/002_security_refinements.sql
+index ee6deba..da5b612 100644
+--- a/database/migrations/002_security_refinements.sql
++++ b/database/migrations/002_security_refinements.sql
+@@ -54,9 +54,13 @@ BEGIN
+         END IF;
+ 
+     ELSIF v_role_name = 'PLATFORM_ADMIN' THEN
+-        IF NEW.authority_id IS NOT NULL THEN
+-            RAISE EXCEPTION 'Invalid authority mapping: PLATFORM_ADMIN role has platform-level scope and cannot be assigned to a specific residential or municipal authority';
+-        END IF;
++     IF NEW.authority_id IS NOT NULL THEN
++        RAISE EXCEPTION 'Invalid authority mapping: PLATFORM_ADMIN role has platform-level scope and cannot be assigned to a specific residential or municipal authority';
++     END IF;
++
++    ELSE
++     RAISE EXCEPTION 'Unsupported role: %', v_role_name;
++
+     END IF;
+ 
+     RETURN NEW;
+@@ -82,12 +86,16 @@ BEFORE UPDATE OR DELETE ON audit_logs
+ FOR EACH ROW EXECUTE FUNCTION trg_prevent_audit_log_mutation();
+ 
+ -- 3. Emergency Resources Audit & Verification Fields
++-- New resources must remain unverified until explicitly reviewed.
+ ALTER TABLE emergency_resources
+     ADD COLUMN IF NOT EXISTS created_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+     ADD COLUMN IF NOT EXISTS verified_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+-    ADD COLUMN IF NOT EXISTS verification_status VARCHAR(30) DEFAULT 'VERIFIED',
+-    ADD COLUMN IF NOT EXISTS last_inspected_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
++    ADD COLUMN IF NOT EXISTS verification_status VARCHAR(30)
++        NOT NULL DEFAULT 'PENDING_VERIFICATION',
++    ADD COLUMN IF NOT EXISTS last_inspected_at TIMESTAMPTZ;
+ 
++ALTER TABLE emergency_resources
++    ALTER COLUMN is_verified SET DEFAULT FALSE;
+ -- 4. Soft Deletion on Reports
+ ALTER TABLE reports
+     ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE,
+@@ -102,7 +110,7 @@ DECLARE
+ BEGIN
+     SELECT user_id, status INTO v_report_user_id, v_report_status 
+     FROM reports WHERE id = NEW.report_id;
+-    
++
+     IF v_report_user_id IS NULL THEN
+         RAISE EXCEPTION 'Referenced report does not exist';
+     END IF;
+@@ -124,32 +132,87 @@ CREATE TRIGGER feedback_eligibility_trigger
+ BEFORE INSERT OR UPDATE ON feedback
+ FOR EACH ROW EXECUTE FUNCTION trg_check_feedback_eligibility();
+ 
++
+ -- 6. Coordinate Range Validation Constraints (Global decimal degrees)
+ DO $$
+ BEGIN
+-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_reports_lat') THEN
+-        ALTER TABLE reports ADD CONSTRAINT chk_reports_lat CHECK (latitude >= -90.0 AND latitude <= 90.0);
++    IF NOT EXISTS (
++        SELECT 1 FROM pg_constraint
++        WHERE conname = 'chk_reports_lat'
++          AND conrelid = 'public.reports'::regclass
++    ) THEN
++        ALTER TABLE public.reports
++            ADD CONSTRAINT chk_reports_lat
++            CHECK (latitude >= -90.0 AND latitude <= 90.0);
+     END IF;
+-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_reports_lng') THEN
+-        ALTER TABLE reports ADD CONSTRAINT chk_reports_lng CHECK (longitude >= -180.0 AND longitude <= 180.0);
++
++    IF NOT EXISTS (
++        SELECT 1 FROM pg_constraint
++        WHERE conname = 'chk_reports_lng'
++          AND conrelid = 'public.reports'::regclass
++    ) THEN
++        ALTER TABLE public.reports
++            ADD CONSTRAINT chk_reports_lng
++            CHECK (longitude >= -180.0 AND longitude <= 180.0);
+     END IF;
+-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_incidents_lat') THEN
+-        ALTER TABLE incidents ADD CONSTRAINT chk_incidents_lat CHECK (latitude >= -90.0 AND latitude <= 90.0);
++
++    IF NOT EXISTS (
++        SELECT 1 FROM pg_constraint
++        WHERE conname = 'chk_incidents_lat'
++          AND conrelid = 'public.incidents'::regclass
++    ) THEN
++        ALTER TABLE public.incidents
++            ADD CONSTRAINT chk_incidents_lat
++            CHECK (latitude >= -90.0 AND latitude <= 90.0);
+     END IF;
+-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_incidents_lng') THEN
+-        ALTER TABLE incidents ADD CONSTRAINT chk_incidents_lng CHECK (longitude >= -180.0 AND longitude <= 180.0);
++
++    IF NOT EXISTS (
++        SELECT 1 FROM pg_constraint
++        WHERE conname = 'chk_incidents_lng'
++          AND conrelid = 'public.incidents'::regclass
++    ) THEN
++        ALTER TABLE public.incidents
++            ADD CONSTRAINT chk_incidents_lng
++            CHECK (longitude >= -180.0 AND longitude <= 180.0);
+     END IF;
+-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_hz_lat') THEN
+-        ALTER TABLE hazard_zones ADD CONSTRAINT chk_hz_lat CHECK (center_latitude >= -90.0 AND center_latitude <= 90.0);
++
++    IF NOT EXISTS (
++        SELECT 1 FROM pg_constraint
++        WHERE conname = 'chk_hz_lat'
++          AND conrelid = 'public.hazard_zones'::regclass
++    ) THEN
++        ALTER TABLE public.hazard_zones
++            ADD CONSTRAINT chk_hz_lat
++            CHECK (center_latitude >= -90.0 AND center_latitude <= 90.0);
+     END IF;
+-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_hz_lng') THEN
+-        ALTER TABLE hazard_zones ADD CONSTRAINT chk_hz_lng CHECK (center_longitude >= -180.0 AND center_longitude <= 180.0);
++
++    IF NOT EXISTS (
++        SELECT 1 FROM pg_constraint
++        WHERE conname = 'chk_hz_lng'
++          AND conrelid = 'public.hazard_zones'::regclass
++    ) THEN
++        ALTER TABLE public.hazard_zones
++            ADD CONSTRAINT chk_hz_lng
++            CHECK (center_longitude >= -180.0 AND center_longitude <= 180.0);
+     END IF;
+-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_er_lat') THEN
+-        ALTER TABLE emergency_resources ADD CONSTRAINT chk_er_lat CHECK (latitude >= -90.0 AND latitude <= 90.0);
++
++    IF NOT EXISTS (
++        SELECT 1 FROM pg_constraint
++        WHERE conname = 'chk_er_lat'
++          AND conrelid = 'public.emergency_resources'::regclass
++    ) THEN
++        ALTER TABLE public.emergency_resources
++            ADD CONSTRAINT chk_er_lat
++            CHECK (latitude >= -90.0 AND latitude <= 90.0);
+     END IF;
+-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_er_lng') THEN
+-        ALTER TABLE emergency_resources ADD CONSTRAINT chk_er_lng CHECK (longitude >= -180.0 AND longitude <= 180.0);
++
++    IF NOT EXISTS (
++        SELECT 1 FROM pg_constraint
++        WHERE conname = 'chk_er_lng'
++          AND conrelid = 'public.emergency_resources'::regclass
++    ) THEN
++        ALTER TABLE public.emergency_resources
++            ADD CONSTRAINT chk_er_lng
++            CHECK (longitude >= -180.0 AND longitude <= 180.0);
+     END IF;
+ END $$;
+-

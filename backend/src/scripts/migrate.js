@@ -133,49 +133,67 @@ async function runMigrations({
   log(' CivicConnect Database Migration Runner');
   log('===============================================================\n');
 
-  // ── 1. Establish connection ──────────────────────────────────────────────
-  let pool         = null;
-  let client       = clientOverride;
+    // ── 1. Establish connection ──────────────────────────────────────────────
+  let pool          = null;
+  let client        = clientOverride;
   let ownConnection = false;
-
-  if (!client) {
-    if (!config.database.url) {
-      log('❌ [NO DATABASE URL]  DATABASE_URL is not configured.');
-      log('   Set DATABASE_URL in .env and retry.');
-      log('\n===============================================================');
-      return { success: false, reason: 'NO_DATABASE_URL',
-               appliedCount: 0, skippedCount: 0, pendingCount: 0 };
-    }
-    pool = new Pool({
-      connectionString: config.database.url,
-      ssl: buildSslConfig(),
-      connectionTimeoutMillis: 5000,
-    });
-    client = await pool.connect();
-    ownConnection = true;
-  }
-
-  let lockAcquired = false;
+  let lockAcquired  = false;
 
   try {
-    // ── 2. Acquire advisory lock (MUST happen before ANY database inspection) ─
-    const lockRes = await client.query(
-      'SELECT pg_try_advisory_lock($1) AS acquired;',
-      [ADVISORY_LOCK_KEY]
-    );
-    // pg driver returns true/false or 't'/'f' depending on version
-    lockAcquired = lockRes.rows[0]?.acquired === true  ||
-                   lockRes.rows[0]?.acquired === 't'   ||
-                   lockRes.rows[0]?.acquired === 'true';
+    if (!client) {
+      if (!config.database.url) {
+        log('❌ [NO DATABASE URL]  DATABASE_URL is not configured.');
+        log('   Set DATABASE_URL in .env and retry.');
+        log('\n===============================================================');
+        return {
+          success: false,
+          reason: 'NO_DATABASE_URL',
+          appliedCount: 0,
+          skippedCount: 0,
+          pendingCount: 0,
+        };
+      }
 
-    if (!lockAcquired) {
-      logError('❌ [CONCURRENT MIGRATION]');
-      logError('   Another migration process holds the advisory lock.');
-      logError('   Wait for the other process to complete, then retry.');
-      return { success: false, reason: 'CONCURRENT_MIGRATION',
-               appliedCount: 0, skippedCount: 0, pendingCount: 0 };
+      pool = new Pool({
+        connectionString: config.database.url,
+        ssl: buildSslConfig(),
+        connectionTimeoutMillis: 5000,
+      });
+
+      client = await pool.connect();
+      ownConnection = true;
     }
-    log('🔒 Advisory lock acquired.\n');
+
+    // ── 2. Acquire advisory lock for migration mode only ─────────────────
+    // Status mode is read-only and must never acquire a migration lock.
+    if (!statusOnly) {
+      const lockRes = await client.query(
+        'SELECT pg_try_advisory_lock($1) AS acquired;',
+        [ADVISORY_LOCK_KEY]
+      );
+
+      lockAcquired = lockRes.rows[0]?.acquired === true ||
+                     lockRes.rows[0]?.acquired === 't' ||
+                     lockRes.rows[0]?.acquired === 'true';
+
+      if (!lockAcquired) {
+        logError('❌ [CONCURRENT MIGRATION]');
+        logError('   Another migration process holds the advisory lock.');
+        logError('   Wait for the other process to complete, then retry.');
+
+        return {
+          success: false,
+          reason: 'CONCURRENT_MIGRATION',
+          appliedCount: 0,
+          skippedCount: 0,
+          pendingCount: 0,
+        };
+      }
+
+      log('🔒 Advisory lock acquired.\n');
+    }
+
+    // ── 3. Detect database state ─────────────────────────────────────────
 
     // ── 3. Detect database state ─────────────────────────────────────────
     //
@@ -190,11 +208,26 @@ async function runMigrations({
         AND    table_name   = 'schema_migrations'
       ) AS "exists";
     `);
-    const hasTracking = Boolean(
+      const hasTracking = Boolean(
       trackRes.rows[0]?.exists === true  ||
       trackRes.rows[0]?.exists === 't'   ||
       trackRes.rows[0]?.exists === 'true'
     );
+
+      // Status mode must remain read-only when migration history is absent.
+      if (statusOnly && !hasTracking) {
+       log('ℹ️  [TRACKING NOT INITIALIZED]');
+       log('   No schema_migrations table exists.');
+       log('   No database changes were made.\n');
+
+       return {
+        success: true,
+        reason: 'TRACKING_NOT_INITIALIZED',
+        appliedCount: 0,
+        skippedCount: 0,
+        pendingCount: 0,
+      };
+    }
 
     const appliedMap = new Map();
 
@@ -299,12 +332,18 @@ async function runMigrations({
       const version = match[1];
 
       if (appliedMap.has(version)) {
-        const rec    = appliedMap.get(version);
+        const rec = appliedMap.get(version);
         const execAt = rec.executed_at
           ? new Date(rec.executed_at).toISOString()
           : 'previously';
-        log(`⏭️  [SKIP] ${version}: ${file}  (applied: ${execAt})`);
-        skippedCount++;
+
+        if (statusOnly) {
+          log(`📌 [APPLIED] ${version}: ${file}  (applied: ${execAt})`);
+        } else {
+          log(`⏭️  [SKIP] ${version}: ${file}  (applied: ${execAt})`);
+          skippedCount++;
+        }
+
         continue;
       }
 
@@ -356,30 +395,48 @@ async function runMigrations({
       }
     }
 
-    log('\n---------------------------------------------------------------');
+  log('\n---------------------------------------------------------------');
     if (statusOnly) {
       log(`Status: ${appliedMap.size} applied, ${pendingCount} pending.`);
     } else {
       log(`Complete: ${appliedCount} applied, ${skippedCount} skipped.`);
     }
+
     log('===============================================================\n');
 
     return { success: true, appliedCount, skippedCount, pendingCount };
 
   } finally {
     // ── 7. Release advisory lock — always, even after a thrown error ─────
-    if (lockAcquired) {
+    if (lockAcquired && client) {
       try {
-        await client.query('SELECT pg_advisory_unlock($1);', [ADVISORY_LOCK_KEY]);
+        await client.query(
+          'SELECT pg_advisory_unlock($1);',
+          [ADVISORY_LOCK_KEY]
+        );
         log('🔓 Advisory lock released.');
       } catch (_) {
-        // If the connection is dead the lock is auto-released by PostgreSQL.
+        // If the connection is dead, PostgreSQL automatically releases the lock.
         logWarn('⚠️  Advisory lock release query failed (auto-released on disconnect).');
       }
     }
-    if (ownConnection) {
-      try { client.release(); } catch (_) { /* ignore */ }
-      try { await pool.end(); } catch (_) { /* ignore */ }
+
+    // Release only connections owned by this runner.
+    if (ownConnection && client) {
+      try {
+        client.release();
+      } catch (_) {
+        // Ignore release errors.
+      }
+    }
+
+    // Close the pool even if pool.connect() failed.
+    if (pool) {
+      try {
+        await pool.end();
+      } catch (_) {
+        // Ignore pool shutdown errors.
+      }
     }
   }
 }
@@ -387,7 +444,17 @@ async function runMigrations({
 // ── CLI entry-point ──────────────────────────────────────────────────────────
 if (require.main === module) {
   const statusOnly = process.argv.includes('--status');
-  runMigrations({ statusOnly }).catch(() => process.exit(1));
+
+  runMigrations({ statusOnly })
+    .then(result => {
+      if (!result.success) {
+        process.exitCode = 1;
+      }
+    })
+    .catch(err => {
+      console.error('[MIGRATION RUNNER ERROR]', err.message);
+      process.exitCode = 1;
+    });
 }
 
 module.exports = {

@@ -5,7 +5,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DNCC Authority Dashboard - CivicConnect</title>
     <link rel="stylesheet" href="../css/styles.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        .workflow-panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 24px; margin-bottom: 24px; }
+        .hidden { display: none !important; }
+        .muted { color: #64748b; }
+        .workflow-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+        .workflow-notice { padding: 12px 14px; border-radius: 8px; margin: 14px 0; }
+        .workflow-notice.info { background: #eff6ff; color: #1e40af; }
+        .workflow-notice.success { background: #ecfdf5; color: #065f46; }
+        .workflow-notice.error { background: #fef2f2; color: #991b1b; }
+        .workflow-list { display: grid; gap: 14px; }
+        .workflow-report { border: 1px solid #e5e7eb; border-radius: 10px; padding: 18px; }
+        .workflow-report h4 { margin: 0 0 8px; }
+        .status-pill { display: inline-block; padding: 4px 10px; border-radius: 20px; background: #eff6ff; color: #1d4ed8; font-size: 12px; font-weight: 600; }
+        .workflow-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; color: #64748b; font-size: 13px; margin: 10px 0; }
+        .workflow-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+        .workflow-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+        #dncc-report-map { height: 420px; border-radius: 10px; margin-top: 12px; }
+        @media (max-width: 650px) { .workflow-panel { padding: 16px; } #dncc-report-map { height: 320px; } }
+    </style>
 </head>
 <body>
     <header class="navbar">
@@ -52,42 +72,738 @@
             </div>
         </div>
 
-        <div class="portal-card">
-            <h3>Assigned Municipal Work Orders (F05 / F06)</h3>
-            <p>Direct queue of issues escalated from BWA requiring City Corporation machinery, drainage desiltation, or road carpeting.</p>
-            <span class="badge badge-pending">Full Resolution Workflow Activated in Phase 4</span>
+        <div class="workflow-panel">
+            <div class="workflow-toolbar">
+                <div>
+                    <h3>Assigned Municipal Work Orders</h3>
+                    <p class="muted">Manage reports assigned directly to DNCC or escalated from BWA.</p>
+                </div>
+                <button id="btn-refresh-queue" class="btn btn-outline" type="button">Refresh queue</button>
+            </div>
+            <div id="queue-notice" class="workflow-notice hidden" role="status" aria-live="polite"></div>
+            <div id="dncc-report-list" class="workflow-list">
+                <p class="muted">Loading reports...</p>
+            </div>
+        </div>
+        <div class="workflow-panel">
+            <h3>Report locations</h3>
+            <p class="muted">Map markers reflect coordinates from the DNCC report queue.</p>
+            <div id="dncc-map-error" class="workflow-notice error hidden" role="status" aria-live="polite"></div>
+            <div id="dncc-map-empty" class="workflow-notice info" role="status" aria-live="polite">
+                Loading report locations...
+            </div>
+
+            <div id="dncc-report-map" aria-label="Map of reports assigned to DNCC"></div>
         </div>
     </main>
 
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="../js/api.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
-            const token = window.API.getToken();
-            if (!token) {
-                window.location.href = '../login.html';
-                return;
-            }
-            try {
-                const res = await window.API.auth.getProfile();
-                if (res.success && res.data.user) {
-                    const u = res.data.user;
-                    if (u.role !== 'DNCC_OFFICER' && u.role !== 'PLATFORM_ADMIN') {
-                        alert('Access Denied: DNCC Officer privileges required.');
-                        window.location.href = '../index.html';
-                        return;
-                    }
-                    document.getElementById('nav-officer-name').textContent = u.fullName || u.email;
-                    document.getElementById('officer-name').textContent = u.fullName || u.email;
-                }
-            } catch (err) {
-                window.location.href = '../login.html';
+            const queueElement = document.getElementById('dncc-report-list');
+            const noticeElement = document.getElementById('queue-notice');
+            const mapElement = document.getElementById('dncc-report-map');
+            const mapEmptyElement = document.getElementById('dncc-map-empty');
+            const mapErrorElement = document.getElementById('dncc-map-error');
+            let map = null;
+            let markerLayer = null;
+            let mapLoadError = null;
+            let queueLoadError = null;
+
+            function showNotice(type, message) {
+                noticeElement.className = `workflow-notice ${type}`;
+                noticeElement.textContent = message;
             }
 
-            document.getElementById('btn-logout').addEventListener('click', () => {
-                window.API.clearToken();
-                window.location.href = '../index.html';
+            function clearNotice() {
+                noticeElement.className = 'workflow-notice hidden';
+                noticeElement.textContent = '';
+            }
+
+            function textElement(tag, className, text) {
+                const element = document.createElement(tag);
+                if (className) element.className = className;
+                element.textContent = text;
+                return element;
+            }
+
+            function authorityLabel(authority) {
+                if (!authority) return 'Unknown authority';
+                const name = authority.name || authority.code || 'Authority';
+                return authority.code
+                    ? `${name} (${authority.code})`
+                    : name;
+            }
+
+            function assignmentStatusLabel(status) {
+                const labels = {
+                    AUTO_ASSIGNED: 'Automatically assigned',
+                    PENDING_ACCEPTANCE: 'Awaiting DNCC acceptance',
+                    ACCEPTED: 'Accepted by DNCC',
+                    SUPERSEDED: 'Superseded by a later transfer'
+                };
+                return Object.prototype.hasOwnProperty.call(labels, status)
+                    ? labels[status]
+                    : 'Status unavailable';
+            }
+
+            function actorRoleLabel(role) {
+                const labels = {
+                    BWA_ADMIN: 'BWA officer',
+                    DNCC_OFFICER: 'DNCC officer',
+                    PLATFORM_ADMIN: 'Platform administrator'
+                };
+                return Object.prototype.hasOwnProperty.call(labels, role)
+                    ? labels[role]
+                    : 'Authorized staff';
+            }
+
+            function assignmentTimestamp(value) {
+                if (!value) return null;
+                const date = new Date(value);
+                return Number.isNaN(date.getTime())
+                    ? null
+                    : date.toLocaleString();
+            }
+
+            function renderAssignmentHistory(timeline, result) {
+                if (result.history.length === 0) {
+                    timeline.replaceChildren(
+                        textElement(
+                            'p',
+                            'muted',
+                            'No assignment history records are available.'
+                        )
+                    );
+                } else {
+                    const list = document.createElement('ol');
+                    list.className = 'status-timeline';
+
+                    result.history.forEach(entry => {
+                        const item = document.createElement('li');
+                        item.className = 'status-timeline-entry';
+
+                        const transitionLabel = entry.from_authority
+                            ? `Transfer: ${authorityLabel(entry.from_authority)} to ${authorityLabel(entry.to_authority)}`
+                            : entry.actor === null
+                                ? `Automatic assignment to ${authorityLabel(entry.to_authority)}`
+                                : `Initial assignment to ${authorityLabel(entry.to_authority)}`;
+                        item.appendChild(textElement(
+                            'p',
+                            'workflow-description',
+                            transitionLabel
+                        ));
+                        item.appendChild(textElement(
+                            'p',
+                            'workflow-meta',
+                            `Assignment status: ${assignmentStatusLabel(entry.status)}`
+                        ));
+
+                        if (entry.actor) {
+                            const actorLabel = [
+                                entry.actor.name || 'Unknown officer',
+                                actorRoleLabel(entry.actor.role),
+                                entry.actor.authority_code
+                            ].filter(Boolean).join(' - ');
+                            item.appendChild(textElement(
+                                'p',
+                                'workflow-meta',
+                                `Actor: ${actorLabel}`
+                            ));
+                        } else {
+                            item.appendChild(textElement(
+                                'p',
+                                'workflow-meta',
+                                'Actor: System (automatic)'
+                            ));
+                        }
+
+                        [
+                            ['Assigned', entry.assigned_at],
+                            [
+                                entry.status === 'ACCEPTED'
+                                    ? 'Accepted'
+                                    : 'Responded',
+                                entry.responded_at
+                            ],
+                            ['Superseded', entry.superseded_at]
+                        ].forEach(([label, value]) => {
+                            const timestamp = assignmentTimestamp(value);
+                            if (timestamp) {
+                                item.appendChild(textElement(
+                                    'p',
+                                    'workflow-meta',
+                                    `${label}: ${timestamp}`
+                                ));
+                            }
+                        });
+
+                        if (entry.reason) {
+                            item.appendChild(textElement(
+                                'p',
+                                'workflow-description',
+                                `Reason: ${entry.reason}`
+                            ));
+                        }
+                        if (entry.assignment_notes) {
+                            item.appendChild(textElement(
+                                'p',
+                                'workflow-description',
+                                `Assignment notes: ${entry.assignment_notes}`
+                            ));
+                        }
+
+                        list.appendChild(item);
+                    });
+
+                    timeline.replaceChildren(list);
+                }
+
+                if (result.history_complete === false) {
+                    timeline.appendChild(textElement(
+                        'p',
+                        'workflow-notice info',
+                        'Some older assignment history is unavailable. Only recorded assignment events are shown.'
+                    ));
+                }
+            }
+
+            async function loadAssignmentHistory(reportId, timeline, button) {
+                button.disabled = true;
+                timeline.setAttribute('aria-busy', 'true');
+                timeline.replaceChildren(
+                    textElement('p', 'muted', 'Loading assignment history...')
+                );
+
+                try {
+                    const response = await window.API.get(
+                        `/reports/${encodeURIComponent(reportId)}/assignment-history`
+                    );
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.history)
+                    ) {
+                        throw new Error('Unexpected assignment history response.');
+                    }
+
+                    renderAssignmentHistory(timeline, response.data);
+                    button.dataset.historyLoaded = 'true';
+                } catch (error) {
+                    console.error('DNCC assignment history error:', error);
+                    if (error.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
+                        return;
+                    }
+                    timeline.replaceChildren(
+                        textElement(
+                            'p',
+                            'workflow-notice error',
+                            error.message || 'Unable to load assignment history.'
+                        )
+                    );
+                } finally {
+                    button.disabled = false;
+                    timeline.removeAttribute('aria-busy');
+                }
+            }
+
+            async function loadReportImages(reportId, container, button) {
+                button.disabled = true;
+                container.setAttribute('aria-busy', 'true');
+                container.replaceChildren(
+                    textElement('p', 'muted', 'Loading private report photos...')
+                );
+
+                try {
+                    const response = await window.API.get(
+                        `/reports/${encodeURIComponent(reportId)}/images`
+                    );
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.images)
+                    ) {
+                        throw new Error('Unexpected report images response.');
+                    }
+
+                    if (response.data.images.length === 0) {
+                        container.replaceChildren(
+                            textElement('p', 'muted', 'No photos are attached to this report.')
+                        );
+                        return;
+                    }
+
+                    const grid = document.createElement('div');
+                    grid.style.display = 'grid';
+                    grid.style.gridTemplateColumns =
+                        'repeat(auto-fill, minmax(140px, 1fr))';
+                    grid.style.gap = '10px';
+                    for (const image of response.data.images) {
+                        const signedUrl =
+                            await window.API.createPrivateImageUrl(
+                                image.storage_path
+                            );
+                        const link = document.createElement('a');
+                        link.href = signedUrl;
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                        const photo = document.createElement('img');
+                        photo.src = signedUrl;
+                        photo.alt = 'Private evidence attached to this report';
+                        photo.loading = 'lazy';
+                        photo.style.width = '100%';
+                        photo.style.height = '140px';
+                        photo.style.objectFit = 'cover';
+                        photo.style.borderRadius = '8px';
+                        link.appendChild(photo);
+                        grid.appendChild(link);
+                    }
+                    container.replaceChildren(grid);
+                } catch (error) {
+                    console.error('DNCC private report image error:', error);
+                    if (error.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
+                        return;
+                    }
+                    container.replaceChildren(
+                        textElement(
+                            'p',
+                            'workflow-notice error',
+                            error.message || 'Unable to load private report photos.'
+                        )
+                    );
+                } finally {
+                    button.disabled = false;
+                    container.removeAttribute('aria-busy');
+                }
+            }
+
+            function renderMapError() {
+                const message = queueLoadError || mapLoadError;
+                if (!message) {
+                    mapErrorElement.className = 'workflow-notice error hidden';
+                    mapErrorElement.textContent = '';
+                    return;
+                }
+                mapErrorElement.className = 'workflow-notice error';
+                mapErrorElement.textContent = message;
+            }
+
+            function invalidateMapSize() {
+                if (!map) return;
+                window.requestAnimationFrame(() => {
+                    if (map) map.invalidateSize();
+                });
+            }
+
+            function initializeMap() {
+                if (!window.L) {
+                    mapLoadError = 'The map library could not be loaded. The report queue is still available.';
+                    mapElement.classList.add('hidden');
+                    renderMapError();
+                    return;
+                }
+
+                try {
+                    map = window.L.map(mapElement).setView([23.8103, 90.4255], 13);
+                    window.L.tileLayer(
+                        'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        {
+                            maxZoom: 19,
+                            attribution: '&copy; OpenStreetMap contributors'
+                        }
+                    ).addTo(map);
+                    markerLayer = window.L.layerGroup().addTo(map);
+
+                    if (window.ResizeObserver) {
+                        const mapResizeObserver = new window.ResizeObserver(
+                            invalidateMapSize
+                        );
+                        mapResizeObserver.observe(mapElement);
+                    } else {
+                        window.addEventListener('resize', invalidateMapSize);
+                    }
+
+                    invalidateMapSize();
+                } catch (error) {
+                    console.error('DNCC map initialization error:', error);
+                    map = null;
+                    markerLayer = null;
+                    mapLoadError = 'The map could not be initialized. The report queue is still available.';
+                    mapElement.classList.add('hidden');
+                    renderMapError();
+                }
+            }
+
+            function getReportCoordinates(report) {
+                const latitudeValue =
+                    report.coordinates?.latitude ?? report.latitude;
+                const longitudeValue =
+                    report.coordinates?.longitude ?? report.longitude;
+                const isNumericValue = value =>
+                    typeof value === 'number' ||
+                    (typeof value === 'string' && value.trim() !== '');
+
+                if (
+                    !isNumericValue(latitudeValue) ||
+                    !isNumericValue(longitudeValue)
+                ) return null;
+
+                const latitude = Number(latitudeValue);
+                const longitude = Number(longitudeValue);
+                if (
+                    !Number.isFinite(latitude) ||
+                    !Number.isFinite(longitude) ||
+                    latitude < -90 || latitude > 90 ||
+                    longitude < -180 || longitude > 180
+                ) return null;
+
+                return [latitude, longitude];
+            }
+
+            function refreshMap(reports) {
+                if (markerLayer) markerLayer.clearLayers();
+                const validReports = reports
+                    .map(report => ({
+                        report,
+                        coordinates: getReportCoordinates(report)
+                    }))
+                    .filter(item => item.coordinates);
+
+                if (validReports.length === 0) {
+                    mapEmptyElement.className = 'workflow-notice info';
+                    mapEmptyElement.textContent =
+                        'There are no DNCC reports with valid coordinates to display.';
+                } else {
+                    mapEmptyElement.className = 'workflow-notice info hidden';
+                    mapEmptyElement.textContent = '';
+                }
+
+                if (!map || !markerLayer) {
+                    renderMapError();
+                    return;
+                }
+
+                validReports.forEach(({ report, coordinates }) => {
+                    const popup = document.createElement('div');
+                    popup.appendChild(textElement(
+                        'strong',
+                        '',
+                        report.title || 'Untitled report'
+                    ));
+                    popup.appendChild(textElement(
+                        'div',
+                        '',
+                        `Tracking code: ${report.tracking_code || 'Unavailable'}`
+                    ));
+                    popup.appendChild(textElement(
+                        'div',
+                        '',
+                        `Status: ${report.status || 'Unknown'}`
+                    ));
+                    popup.appendChild(textElement(
+                        'div',
+                        '',
+                        `Block: ${report.block || 'Not specified'}`
+                    ));
+                    window.L.marker(coordinates)
+                        .bindPopup(popup)
+                        .addTo(markerLayer);
+                });
+
+                if (validReports.length > 0) {
+                    map.fitBounds(
+                        validReports.map(item => item.coordinates),
+                        { padding: [24, 24], maxZoom: 15 }
+                    );
+                }
+                renderMapError();
+                invalidateMapSize();
+            }
+
+            function createButton(label, action, reportId, className) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = className;
+                button.textContent = label;
+                button.dataset.action = action;
+                button.dataset.reportId = reportId;
+                return button;
+            }
+
+            function createReportCard(report) {
+                const card = document.createElement('article');
+                card.className = 'workflow-report';
+                const heading = document.createElement('div');
+                heading.className = 'workflow-toolbar';
+                heading.appendChild(textElement('h4', '', report.title || 'Untitled report'));
+                heading.appendChild(textElement('span', 'status-pill', report.status || 'Unknown'));
+                card.appendChild(heading);
+
+                const metadata = document.createElement('div');
+                metadata.className = 'workflow-meta';
+                [
+                    `Category: ${report.category_name || 'Not specified'} (${report.category_code || 'N/A'})`,
+                    `Block: ${report.block || 'Not specified'}`,
+                    `Tracking code: ${report.tracking_code || 'Unavailable'}`,
+                    `Priority: ${report.priority || 'Not set'}`,
+                    `Submitted: ${report.created_at ? new Date(report.created_at).toLocaleString() : 'Unavailable'}`
+                ].forEach(item => metadata.appendChild(textElement('span', '', item)));
+                card.appendChild(metadata);
+                card.appendChild(textElement('p', 'workflow-description', report.description || 'No description provided.'));
+
+                const assignmentState = report.assignment_status
+                    ? `${report.assignment_status}${report.from_authority_code ? ` from ${report.from_authority_code}` : ''}`
+                    : 'Directly assigned to DNCC';
+                card.appendChild(textElement('p', 'workflow-meta', `Assignment: ${assignmentState}`));
+                if (report.assignment_reason) {
+                    card.appendChild(textElement('p', 'workflow-description', `Assignment reason: ${report.assignment_reason}`));
+                }
+                if (report.assignment_notes) {
+                    card.appendChild(textElement('p', 'workflow-description', `Assignment notes: ${report.assignment_notes}`));
+                }
+
+                const historyButton = textElement(
+                    'button',
+                    'btn btn-outline',
+                    'View Assignment History'
+                );
+                historyButton.type = 'button';
+                historyButton.dataset.assignmentHistoryId = report.id;
+                historyButton.setAttribute('aria-expanded', 'false');
+                const historyTimeline = document.createElement('div');
+                historyTimeline.className = 'assignment-history hidden';
+                historyTimeline.setAttribute('aria-live', 'polite');
+                card.appendChild(historyButton);
+                card.appendChild(historyTimeline);
+
+                const imagesButton = textElement(
+                    'button',
+                    'btn btn-outline',
+                    'View Private Photos'
+                );
+                imagesButton.type = 'button';
+                imagesButton.dataset.reportImagesId = report.id;
+                imagesButton.setAttribute('aria-expanded', 'false');
+                const imagesPanel = document.createElement('div');
+                imagesPanel.className = 'assignment-history hidden';
+                imagesPanel.dataset.reportImagesPanel = report.id;
+                imagesPanel.setAttribute('aria-live', 'polite');
+                card.appendChild(imagesButton);
+                card.appendChild(imagesPanel);
+
+                const actions = document.createElement('div');
+                actions.className = 'workflow-actions';
+                if (
+                    report.assignment_status === 'PENDING_ACCEPTANCE' &&
+                    ['Escalated', 'Submitted'].includes(report.status)
+                ) {
+                    actions.appendChild(createButton('Accept assignment', 'accept', report.id, 'btn btn-primary'));
+                } else if (
+                    report.status === 'Submitted' &&
+                    report.assignment_status !== 'PENDING_ACCEPTANCE'
+                ) {
+                    actions.appendChild(createButton('Mark In Progress', 'progress', report.id, 'btn btn-secondary'));
+                } else if (report.status === 'In Progress') {
+                    actions.appendChild(createButton('Resolve report', 'resolve', report.id, 'btn btn-primary'));
+                }
+                if (actions.childElementCount) card.appendChild(actions);
+                return card;
+            }
+
+            async function loadQueue() {
+                queueElement.replaceChildren(textElement('p', 'muted', 'Loading reports...'));
+                try {
+                    const response = await window.API.get('/reports/dncc/queue');
+                    if (!response.success || !Array.isArray(response.data?.reports)) {
+                        throw new Error('Unexpected DNCC queue response.');
+                    }
+                    const reports = response.data.reports;
+                    queueLoadError = null;
+                    if (reports.length === 0) {
+                        queueElement.replaceChildren(
+                            textElement('p', 'muted', 'There are no reports assigned to DNCC.')
+                        );
+                    } else {
+                        queueElement.replaceChildren(...reports.map(createReportCard));
+                    }
+                    refreshMap(reports);
+                } catch (error) {
+                    console.error('DNCC queue loading error:', error);
+                    queueElement.replaceChildren(
+                        textElement('p', 'muted', 'Unable to load the DNCC report queue.')
+                    );
+                    queueLoadError =
+                        'Report locations are unavailable because the DNCC queue could not be loaded.';
+                    if (markerLayer) markerLayer.clearLayers();
+                    mapEmptyElement.className = 'workflow-notice info hidden';
+                    mapEmptyElement.textContent = '';
+                    renderMapError();
+                    showNotice('error', error.message || 'Unable to load reports. Please try again.');
+                }
+            }
+
+            async function performAction(button) {
+                const { action, reportId } = button.dataset;
+                let endpoint;
+                let payload = {};
+                if (action === 'accept') {
+                    endpoint = `/reports/dncc/${encodeURIComponent(reportId)}/accept`;
+                } else if (action === 'progress') {
+                    endpoint = `/reports/dncc/${encodeURIComponent(reportId)}/progress`;
+                } else {
+                    const resolutionNote = window.prompt('Enter a meaningful resolution note (at least 10 characters):');
+                    if (resolutionNote === null) return;
+                    if (resolutionNote.trim().length < 10 || resolutionNote.trim().length > 2000) {
+                        showNotice('error', 'The resolution note must be between 10 and 2000 characters.');
+                        return;
+                    }
+                    endpoint = `/reports/dncc/${encodeURIComponent(reportId)}/resolve`;
+                    payload = { resolution_note: resolutionNote.trim() };
+                }
+
+                button.disabled = true;
+                clearNotice();
+                try {
+                    await window.API.patch(endpoint, payload);
+                    showNotice(
+                        'success',
+                        action === 'accept'
+                            ? 'Assignment accepted.'
+                            : action === 'progress'
+                                ? 'Report marked In Progress.'
+                                : 'Report resolved.'
+                    );
+                    await loadQueue();
+                } catch (error) {
+                    console.error('DNCC report action error:', error);
+                    showNotice('error', error.message || 'The report action failed. Please try again.');
+                } finally {
+                    button.disabled = false;
+                }
+            }
+
+            document.getElementById('btn-logout').addEventListener('click', async () => {
+                try {
+                    await window.API.signOut();
+                } catch (error) {
+                    console.error('Logout error:', error);
+                } finally {
+                    window.location.href = '../index.html';
+                }
             });
+            document.getElementById('btn-refresh-queue').addEventListener('click', () => {
+                clearNotice();
+                loadQueue();
+            });
+            queueElement.addEventListener('click', event => {
+                const button = event.target.closest('button[data-action]');
+                if (button && queueElement.contains(button)) performAction(button);
+            });
+            queueElement.addEventListener('click', event => {
+                const imagesButton = event.target.closest(
+                    'button[data-report-images-id]'
+                );
+                if (!imagesButton || !queueElement.contains(imagesButton)) return;
+
+                const panel =
+                    imagesButton.closest('.workflow-report')
+                        ?.querySelector('[data-report-images-panel]');
+                if (!panel) return;
+
+                const expanded =
+                    imagesButton.getAttribute('aria-expanded') === 'true';
+                imagesButton.setAttribute('aria-expanded', String(!expanded));
+                panel.classList.toggle('hidden', expanded);
+                imagesButton.textContent = expanded
+                    ? 'View Private Photos'
+                    : 'Hide Private Photos';
+                if (!expanded) {
+                    loadReportImages(
+                        imagesButton.dataset.reportImagesId,
+                        panel,
+                        imagesButton
+                    );
+                }
+            });
+            queueElement.addEventListener('click', event => {
+                const button = event.target.closest(
+                    'button[data-assignment-history-id]'
+                );
+                if (!button || !queueElement.contains(button)) return;
+
+                const timeline =
+                    button.closest('.workflow-report')
+                        ?.querySelector('.assignment-history');
+                if (!timeline) return;
+
+                const isExpanded =
+                    button.getAttribute('aria-expanded') === 'true';
+                button.setAttribute('aria-expanded', String(!isExpanded));
+                timeline.classList.toggle('hidden', isExpanded);
+                button.textContent = isExpanded
+                    ? 'View Assignment History'
+                    : 'Hide Assignment History';
+
+                if (
+                    !isExpanded &&
+                    button.dataset.historyLoaded !== 'true'
+                ) {
+                    loadAssignmentHistory(
+                        button.dataset.assignmentHistoryId,
+                        timeline,
+                        button
+                    );
+                }
+            });
+
+            initializeMap();
+
+            try {
+                const token = await window.API.getAccessToken();
+
+                if (!token) {
+                    window.location.href = '../login.html';
+                    return;
+                }
+
+                const res = await window.API.auth.getProfile();
+
+                if (!res.success || !res.data.user) {
+                    window.location.href = '../login.html';
+                    return;
+                }
+
+                const u = res.data.user;
+
+                if (u.role !== 'DNCC_OFFICER' || u.authority?.code !== 'DNCC') {
+                    alert('Access Denied: DNCC Officer privileges required.');
+                    window.location.href = '../index.html';
+                    return;
+                }
+
+                document.getElementById('nav-officer-name').textContent =
+                    u.fullName || u.email;
+
+                document.getElementById('officer-name').textContent =
+                    u.fullName || u.email;
+
+                await loadQueue();
+            } catch (err) {
+                console.error('DNCC authentication error:', err);
+
+                if (err.status === 401) {
+                    await window.API.signOut().catch(console.error);
+                }
+
+                alert('Unable to verify your session. Please sign in again.');
+                window.location.href = '../login.html';
+            }
         });
     </script>
+
 </body>
 </html>

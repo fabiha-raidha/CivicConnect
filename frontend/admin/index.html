@@ -6,6 +6,58 @@
     <title>Platform Administrator Console - CivicConnect</title>
     <link rel="stylesheet" href="../css/styles.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        .assignment-history-oversight {
+            grid-column: 1 / -1;
+            text-align: left;
+        }
+
+        .assignment-history-form {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: end;
+            gap: 12px;
+            margin: 16px 0;
+        }
+
+        .assignment-history-form .form-group {
+            flex: 1 1 320px;
+            margin: 0;
+        }
+
+        .assignment-history-results {
+            margin-top: 16px;
+        }
+
+        .assignment-history-entry {
+            padding: 14px 0;
+            border-top: 1px solid #e5e7eb;
+        }
+
+        .assignment-history-entry p {
+            overflow-wrap: anywhere;
+        }
+
+        .workflow-notice {
+            margin: 12px 0;
+            padding: 10px 12px;
+            border-radius: 8px;
+        }
+
+        .workflow-notice.info {
+            background: #eff6ff;
+            color: #1e40af;
+        }
+
+        .workflow-notice.error {
+            background: #fef2f2;
+            color: #991b1b;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
 </head>
 <body>
     <header class="navbar">
@@ -28,9 +80,9 @@
             <div class="status-header">
                 <div>
                     <h2>Platform Administrator Control Console</h2>
-                    <p class="status-subtitle">System governance, user role assignments, authority configurations, and audit log monitoring</p>
+                    <p class="status-subtitle">Read-only assignment oversight. Municipal report operations remain restricted to BWA and DNCC.</p>
                 </div>
-                <span class="badge badge-online">Platform Privileges Active</span>
+                <span class="badge badge-online">Read-Only Oversight</span>
             </div>
             <div class="status-grid">
                 <div class="status-item">
@@ -38,16 +90,16 @@
                     <span class="status-value">PLATFORM_ADMIN</span>
                 </div>
                 <div class="status-item">
-                    <span class="status-label">Audit Log Mode</span>
-                    <span class="status-value">Append-Only (Tamper Resistant)</span>
+                    <span class="status-label">Oversight Scope</span>
+                    <span class="status-value">Assignment history only</span>
                 </div>
                 <div class="status-item">
-                    <span class="status-label">Administrative Scope</span>
-                    <span class="status-value">Users, Authorities, Global Security</span>
+                    <span class="status-label">Report Operations</span>
+                    <span class="status-value">Read-only; no municipal actions</span>
                 </div>
                 <div class="status-item">
                     <span class="status-label">Jurisdiction Isolation</span>
-                    <span class="status-value">Enforced across BWA & DNCC</span>
+                    <span class="status-value">BWA and DNCC authority controls remain enforced</span>
                 </div>
             </div>
         </div>
@@ -59,12 +111,38 @@
                 <p>Assign elevated administrative roles (BWA Moderator, DNCC Officer) and link verified authority IDs.</p>
                 <span class="badge badge-pending">Console Actions Activated in Phase 8</span>
             </div>
-            <div class="portal-card">
+            <section class="portal-card assignment-history-oversight">
                 <div class="portal-icon">&#128220;</div>
-                <h3>System Audit Logs</h3>
-                <p>Inspect immutable audit records of all role changes, moderation decisions, and sensitive handoffs.</p>
-                <span class="badge badge-pending">Audit Viewer Activated in Phase 8</span>
-            </div>
+                <h3>Assignment History Oversight</h3>
+                <p>Review recorded assignment events by report ID. This view is read-only and omits operational assignment notes and citizen profile details.</p>
+                <form id="assignment-history-form" class="assignment-history-form">
+                    <div class="form-group">
+                        <label for="assignment-history-report-id">Report ID</label>
+                        <input
+                            id="assignment-history-report-id"
+                            class="form-control"
+                            type="text"
+                            autocomplete="off"
+                            maxlength="36"
+                            required
+                        >
+                    </div>
+                    <button id="assignment-history-submit" class="btn btn-primary" type="submit">
+                        View history
+                    </button>
+                </form>
+                <div
+                    id="assignment-history-notice"
+                    class="workflow-notice hidden"
+                    role="status"
+                    aria-live="polite"
+                ></div>
+                <div
+                    id="assignment-history-results"
+                    class="assignment-history-results"
+                    aria-live="polite"
+                ></div>
+            </section>
             <div class="portal-card">
                 <div class="portal-icon">&#128737;</div>
                 <h3>Geographic Boundaries</h3>
@@ -74,33 +152,257 @@
         </div>
     </main>
 
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="../js/api.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
-            const token = window.API.getToken();
-            if (!token) {
+            function textElement(tag, className, text) {
+                const element = document.createElement(tag);
+                if (className) element.className = className;
+                element.textContent =
+                    text === null || text === undefined
+                        ? ''
+                        : String(text);
+                return element;
+            }
+
+            function authorityLabel(authority) {
+                if (!authority) return 'Unknown authority';
+                const name = authority.name || authority.code || 'Authority';
+                return authority.code
+                    ? `${name} (${authority.code})`
+                    : name;
+            }
+
+            function assignmentStatusLabel(status) {
+                const labels = {
+                    AUTO_ASSIGNED: 'Automatically assigned',
+                    PENDING_ACCEPTANCE: 'Awaiting DNCC acceptance',
+                    ACCEPTED: 'Accepted by DNCC',
+                    SUPERSEDED: 'Superseded by a later transfer'
+                };
+                return Object.prototype.hasOwnProperty.call(labels, status)
+                    ? labels[status]
+                    : 'Status unavailable';
+            }
+
+            function actorRoleLabel(role) {
+                const labels = {
+                    BWA_ADMIN: 'BWA officer',
+                    DNCC_OFFICER: 'DNCC officer',
+                    PLATFORM_ADMIN: 'Platform administrator'
+                };
+                return Object.prototype.hasOwnProperty.call(labels, role)
+                    ? labels[role]
+                    : 'Authorized staff';
+            }
+
+            function assignmentTimestamp(value) {
+                if (!value) return null;
+                const date = new Date(value);
+                return Number.isNaN(date.getTime())
+                    ? null
+                    : date.toLocaleString();
+            }
+
+            function renderAssignmentHistory(results, result) {
+                results.replaceChildren();
+
+                if (result.history.length === 0) {
+                    results.appendChild(textElement(
+                        'p',
+                        'muted',
+                        'No assignment history records are available.'
+                    ));
+                }
+
+                result.history.forEach(entry => {
+                    const item = document.createElement('article');
+                    item.className = 'assignment-history-entry';
+                    item.appendChild(textElement(
+                        'h4',
+                        '',
+                        entry.from_authority
+                            ? `Transfer: ${authorityLabel(entry.from_authority)} to ${authorityLabel(entry.to_authority)}`
+                            : entry.actor === null
+                                ? `Automatic assignment to ${authorityLabel(entry.to_authority)}`
+                                : `Initial assignment to ${authorityLabel(entry.to_authority)}`
+                    ));
+                    item.appendChild(textElement(
+                        'p',
+                        '',
+                        `Assignment ID: ${entry.id}`
+                    ));
+                    item.appendChild(textElement(
+                        'p',
+                        '',
+                        `Status: ${assignmentStatusLabel(entry.status)}`
+                    ));
+
+                    if (entry.actor) {
+                        const actorDetails = [
+                            entry.actor.name || 'Unknown officer',
+                            actorRoleLabel(entry.actor.role),
+                            entry.actor.authority_code,
+                            entry.actor.id
+                        ].filter(Boolean).join(' - ');
+                        item.appendChild(textElement(
+                            'p',
+                            '',
+                            `Actor: ${actorDetails}`
+                        ));
+                    } else {
+                        item.appendChild(textElement(
+                            'p',
+                            '',
+                            'Actor: System (automatic)'
+                        ));
+                    }
+
+                    [
+                        ['Assigned', entry.assigned_at],
+                        [
+                            entry.status === 'ACCEPTED'
+                                ? 'Accepted'
+                                : 'Responded',
+                            entry.responded_at
+                        ],
+                        ['Superseded', entry.superseded_at]
+                    ].forEach(([label, value]) => {
+                        const timestamp = assignmentTimestamp(value);
+                        if (timestamp) {
+                            item.appendChild(textElement(
+                                'p',
+                                '',
+                                `${label}: ${timestamp}`
+                            ));
+                        }
+                    });
+
+                    if (entry.reason) {
+                        item.appendChild(textElement(
+                            'p',
+                            '',
+                            `Reason: ${entry.reason}`
+                        ));
+                    }
+
+                    results.appendChild(item);
+                });
+
+                if (result.history_complete === false) {
+                    results.appendChild(textElement(
+                        'p',
+                        'workflow-notice info',
+                        'Some older assignment history is unavailable. Only recorded assignment events are shown.'
+                    ));
+                }
+            }
+
+            try {
+                // Validate the Supabase session.
+                const token = await window.API.getAccessToken();
+
+                if (!token) {
+                    window.location.href = '../login.html';
+                    return;
+                }
+
+                // Retrieve the authoritative database profile.
+                const res = await window.API.auth.getProfile();
+
+                if (!res.success || !res.data.user) {
+                    window.location.href = '../login.html';
+                    return;
+                }
+
+                const u = res.data.user;
+
+                // Only PLATFORM_ADMIN may access this console.
+                if (u.role !== 'PLATFORM_ADMIN') {
+                    alert('Access Denied: Platform Administrator privileges required.');
+                    window.location.href = '../index.html';
+                    return;
+                }
+
+                document.getElementById('nav-admin-name').textContent =
+                    u.fullName || u.email;
+
+            } catch (err) {
+                console.error('Platform Admin authentication error:', err);
+
+                if (err.status === 401) {
+                    await window.API.signOut().catch(console.error);
+                }
+
+                alert('Unable to verify your session. Please sign in again.');
                 window.location.href = '../login.html';
                 return;
             }
-            try {
-                const res = await window.API.auth.getProfile();
-                if (res.success && res.data.user) {
-                    const u = res.data.user;
-                    if (u.role !== 'PLATFORM_ADMIN') {
-                        alert('Access Denied: Platform Administrator privileges required.');
-                        window.location.href = '../index.html';
+
+            const historyForm =
+                document.getElementById('assignment-history-form');
+            const historyReportId =
+                document.getElementById('assignment-history-report-id');
+            const historySubmit =
+                document.getElementById('assignment-history-submit');
+            const historyNotice =
+                document.getElementById('assignment-history-notice');
+            const historyResults =
+                document.getElementById('assignment-history-results');
+
+            historyForm.addEventListener('submit', async event => {
+                event.preventDefault();
+                const reportId = historyReportId.value.trim();
+                if (!reportId) return;
+
+                historySubmit.disabled = true;
+                historyNotice.className = 'workflow-notice info';
+                historyNotice.textContent = 'Loading assignment history...';
+                historyResults.replaceChildren();
+
+                try {
+                    const response = await window.API.get(
+                        `/reports/${encodeURIComponent(reportId)}/assignment-history`
+                    );
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.history)
+                    ) {
+                        throw new Error('Unexpected assignment history response.');
+                    }
+
+                    historyNotice.className = 'workflow-notice hidden';
+                    historyNotice.textContent = '';
+                    renderAssignmentHistory(historyResults, response.data);
+                } catch (error) {
+                    console.error('Platform Admin assignment history error:', error);
+                    if (error.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
                         return;
                     }
-                    document.getElementById('nav-admin-name').textContent = u.fullName || u.email;
+                    historyNotice.className = 'workflow-notice error';
+                    historyNotice.textContent =
+                        error.message || 'Unable to load assignment history.';
+                } finally {
+                    historySubmit.disabled = false;
                 }
-            } catch (err) {
-                window.location.href = '../login.html';
-            }
-
-            document.getElementById('btn-logout').addEventListener('click', () => {
-                window.API.clearToken();
-                window.location.href = '../index.html';
             });
+
+            // Handle Supabase logout.
+            document.getElementById('btn-logout').addEventListener(
+                'click',
+                async () => {
+                    try {
+                        await window.API.signOut();
+                    } catch (err) {
+                        console.error('Logout error:', err);
+                    } finally {
+                        window.location.href = '../index.html';
+                    }
+                }
+            );
         });
     </script>
 </body>

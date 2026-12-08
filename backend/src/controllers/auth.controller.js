@@ -93,12 +93,21 @@ class AuthController {
         required: true
       });
 
-      // Ensure user has CITIZEN role by default in user_roles after the required audit write
+      // Assign CITIZEN only when the user has no existing role.
+      // Never add a default role to an already-authorised administrator.
       const assignRoleQuery = `
         INSERT INTO user_roles (user_id, role_id)
-        SELECT $1, id FROM roles WHERE name = 'CITIZEN'
-        ON CONFLICT (user_id, role_id) DO NOTHING;
+        SELECT $1, r.id
+        FROM roles r
+        WHERE r.name = 'CITIZEN'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM user_roles existing
+            WHERE existing.user_id = $1
+          )
+        ON CONFLICT (user_id) DO NOTHING;
       `;
+
       await db.query(assignRoleQuery, [userId]);
 
       // Fetch fresh role and authority context

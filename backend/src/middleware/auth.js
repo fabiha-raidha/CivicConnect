@@ -68,10 +68,13 @@ async function verifyToken(req) {
   // 1. Verify via Remote JWKS or Custom JWKS Resolver
   const keySet = customJWKSResolver || await initializeRemoteJWKS();
   const jose = await loadJose();
-  const verifyOptions = {};
+  const verifyOptions = {
+  audience: 'authenticated'
+ };
+
   if (config.supabase.issuer) {
-    verifyOptions.issuer = config.supabase.issuer;
-  }
+  verifyOptions.issuer = config.supabase.issuer;
+ }
   const resolveKey = async (...args) => {
     try {
       return await keySet(...args);
@@ -105,7 +108,7 @@ async function verifyToken(req) {
       u.full_name, 
       u.residential_block, 
       u.is_active,
-      r.name as role_name,
+      r.name as role,
       a.id as authority_id,
       a.code as authority_code,
       a.name as authority_name
@@ -124,7 +127,7 @@ async function verifyToken(req) {
       id: dbUser.user_id,
       email: dbUser.email || payload.email,
       fullName: dbUser.full_name,
-      role: dbUser.role_name || 'CITIZEN',
+      role: dbUser.role || 'CITIZEN',
       authorityId: dbUser.authority_id || null,
       authorityCode: dbUser.authority_code || null,
       authorityName: dbUser.authority_name || null,
@@ -158,6 +161,7 @@ async function authenticate(req, res, next) {
     const userContext = await verifyToken(req);
     if (userContext) {
       req.user = userContext;
+      req.accessToken = req.headers.authorization.substring(7).trim();
     }
     next();
   } catch (err) {
@@ -273,30 +277,38 @@ function requireAuthority(expectedAuthorityCode) {
  * Resource Ownership Guard
  * Verifies that the authenticated user owns the resource or has an authorized administrative override.
  */
+
 function requireOwnershipOrRole(getOwnerId, allowedOverrideRoles = ['PLATFORM_ADMIN']) {
   return async (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        error: { code: 'UNAUTHORIZED', message: 'Authentication required.' }
-      });
-    }
-
-    const ownerId = typeof getOwnerId === 'function' ? await getOwnerId(req) : getOwnerId;
-
-    if (req.user.id === ownerId || allowedOverrideRoles.includes(req.user.role)) {
-      return next();
-    }
-
-    return res.status(403).json({
-      success: false,
-      error: {
-        code: 'FORBIDDEN_OWNERSHIP',
-        message: 'You do not have permission to modify or access this resource.'
+    try {
+      if (!req.user) {
+        return res.status(401).json({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Authentication required.' }
+        });
       }
-    });
+
+      const ownerId = typeof getOwnerId === 'function'
+        ? await getOwnerId(req)
+        : getOwnerId;
+
+      if (req.user.id === ownerId || allowedOverrideRoles.includes(req.user.role)) {
+        return next();
+      }
+
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN_OWNERSHIP',
+          message: 'You do not have permission to modify or access this resource.'
+        }
+      });
+    } catch (err) {
+      return next(err);
+    }
   };
 }
+
 
 module.exports = {
   authenticate,

@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5,8 +6,276 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Citizen Portal - CivicConnect</title>
     <link rel="stylesheet" href="../css/styles.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        .citizen-section {
+            margin-top: 36px;
+        }
+
+        .citizen-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin: 20px 0;
+        }
+
+        .citizen-panel {
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+        }
+
+        .citizen-panel h3 {
+            margin-top: 0;
+        }
+
+        .report-form {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+        }
+
+        .form-field {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+
+        .form-field.full-width {
+            grid-column: 1 / -1;
+        }
+
+        .form-field label {
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .form-field input,
+        .form-field select,
+        .form-field textarea {
+            width: 100%;
+            padding: 11px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 7px;
+            font: inherit;
+            box-sizing: border-box;
+        }
+
+        .form-field textarea {
+            min-height: 120px;
+            resize: vertical;
+        }
+
+        .form-help {
+            color: #6b7280;
+            font-size: 12px;
+        }
+
+        .coordinate-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+        }
+
+        .notice {
+            padding: 12px 14px;
+            border-radius: 8px;
+            margin: 14px 0;
+            font-size: 14px;
+        }
+
+        .notice.info {
+            background: #eff6ff;
+            color: #1e40af;
+        }
+
+        .notice.success {
+            background: #ecfdf5;
+            color: #065f46;
+        }
+
+        .notice.error {
+            background: #fef2f2;
+            color: #991b1b;
+        }
+
+        .notice.warning {
+            background: #fffbeb;
+            color: #92400e;
+        }
+
+        .report-card {
+            border: 1px solid #e5e7eb;
+            border-radius: 10px;
+            padding: 18px;
+            margin-bottom: 14px;
+        }
+
+        .report-card h4 {
+            margin: 0 0 8px;
+        }
+
+        .report-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px 18px;
+            color: #6b7280;
+            font-size: 13px;
+            margin: 10px 0;
+        }
+
+        .report-description {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .report-image-preview,
+        .private-image-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+            gap: 10px;
+            margin-top: 12px;
+        }
+
+        .report-image-preview img,
+        .private-image-grid img {
+            width: 100%;
+            height: 120px;
+            object-fit: cover;
+            border-radius: 8px;
+            border: 1px solid #e5e7eb;
+        }
+
+        .image-upload-help {
+            display: block;
+            margin-top: 6px;
+            color: #6b7280;
+            font-size: 13px;
+        }
+
+        .status-history {
+            margin-top: 16px;
+            padding-top: 14px;
+            border-top: 1px solid #e5e7eb;
+        }
+
+        #citizen-report-map {
+            min-height: 420px;
+            border-radius: 10px;
+            margin-top: 14px;
+            z-index: 0;
+        }
+
+        #safety-map {
+            min-height: 420px;
+            border-radius: 10px;
+            margin-top: 14px;
+            z-index: 0;
+        }
+
+        .map-legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px 18px;
+            margin: 12px 0;
+            color: #4b5563;
+            font-size: 13px;
+        }
+
+        .map-legend span::before {
+            content: '';
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            margin-right: 6px;
+            border-radius: 50%;
+            background: var(--marker-color);
+        }
+
+        .status-timeline {
+            list-style: none;
+            margin: 14px 0 0;
+            padding: 0;
+        }
+
+        .status-timeline-entry {
+            position: relative;
+            margin-left: 6px;
+            padding: 0 0 18px 16px;
+            border-left: 2px solid #cbd5e1;
+        }
+
+        .status-timeline-entry:last-child {
+            padding-bottom: 0;
+        }
+
+        .status-timeline-entry::before {
+            position: absolute;
+            top: 4px;
+            left: -6px;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #1d4ed8;
+            content: '';
+        }
+
+        .status-history-status {
+            margin: 0;
+            font-weight: 600;
+        }
+
+        .status-history-time,
+        .status-history-previous,
+        .status-history-reason {
+            margin: 4px 0 0;
+            color: #64748b;
+            font-size: 13px;
+        }
+
+        .status-pill {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            background: #eff6ff;
+            color: #1d4ed8;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .muted {
+            color: #6b7280;
+        }
+
+        @media (max-width: 650px) {
+            .report-form,
+            .coordinate-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .citizen-panel {
+                padding: 16px;
+            }
+
+            #citizen-report-map {
+                min-height: 320px;
+            }
+
+            #safety-map {
+                min-height: 320px;
+            }
+        }
+    </style>
 </head>
+
 <body>
     <header class="navbar">
         <div class="nav-container">
@@ -15,6 +284,7 @@
                 <span class="brand-text">Civic<strong>Connect</strong></span>
                 <span class="badge badge-tag">Citizen Portal</span>
             </a>
+
             <nav class="nav-links">
                 <a href="../index.html" class="nav-link">Home</a>
                 <span id="nav-user-name" class="nav-link font-semibold">Resident</span>
@@ -24,28 +294,35 @@
     </header>
 
     <main class="container section">
-        <!-- Resident Profile Card -->
+
+        <!-- Resident Profile -->
         <div class="status-card" style="margin-bottom: 30px;">
             <div class="status-header">
                 <div>
                     <h2 id="profile-name">Resident Profile</h2>
-                    <p id="profile-email" class="status-subtitle">Loading verified profile...</p>
+                    <p id="profile-email" class="status-subtitle">
+                        Loading verified profile...
+                    </p>
                 </div>
                 <span id="profile-role-badge" class="badge badge-tag">CITIZEN</span>
             </div>
+
             <div class="status-grid">
                 <div class="status-item">
                     <span class="status-label">Residential Block</span>
                     <span id="profile-block" class="status-value">-</span>
                 </div>
+
                 <div class="status-item">
                     <span class="status-label">Phone Number</span>
                     <span id="profile-phone" class="status-value">-</span>
                 </div>
+
                 <div class="status-item">
                     <span class="status-label">Address Details</span>
                     <span id="profile-address" class="status-value">-</span>
                 </div>
+
                 <div class="status-item">
                     <span class="status-label">Account Jurisdiction</span>
                     <span class="status-value">Bashundhara R/A (Dhaka)</span>
@@ -53,67 +330,2223 @@
             </div>
         </div>
 
-        <!-- Functional Module Navigation Placeholders -->
+        <!-- Citizen Services -->
         <div class="section-header">
-            <h3>Citizen Services (Phase 3+ Upcoming)</h3>
-            <p>Your portal for issue reporting, community tracking, and safety notices</p>
+            <h3>Citizen Services</h3>
+            <p>Report community issues and track your submissions.</p>
         </div>
-        <div class="portals-grid">
-            <div class="portal-card">
-                <div class="portal-icon">&#128221;</div>
-                <h3>Report an Issue (F01)</h3>
-                <p>Submit civic defects with GPS location and photo evidence inside Bashundhara R/A.</p>
-                <span class="badge badge-pending">Available in Phase 3</span>
-            </div>
-            <div class="portal-card">
-                <div class="portal-icon">&#128506;</div>
-                <h3>Geospatial Map (F02)</h3>
-                <p>Browse neighborhood complaints on interactive Leaflet OpenStreetMap.</p>
-                <span class="badge badge-pending">Available in Phase 3</span>
-            </div>
-            <div class="portal-card">
-                <div class="portal-icon">&#128680;</div>
-                <h3>Fire & Safety Module (F11)</h3>
-                <p>Report fire, gas leak, electrical risks, and view emergency assembly zones.</p>
-                <span class="badge badge-pending">Available in Phase 6</span>
-            </div>
+
+        <div class="citizen-actions">
+            <button type="button" id="btn-show-form" class="btn">
+                + Submit a Report
+            </button>
+
+            <button type="button" id="btn-show-reports" class="btn btn-outline">
+                My Reports
+            </button>
+
+            <button type="button" id="btn-show-map" class="btn btn-outline">
+                Community Map
+            </button>
+
+            <button type="button" id="btn-show-safety" class="btn btn-outline">
+                Fire Safety
+            </button>
         </div>
+
+        <!-- F01: Report Submission -->
+        <section id="report-form-section" class="citizen-panel">
+            <h3>Report a Community Issue (F01)</h3>
+            <p class="muted">
+                Submit a civic issue within Bashundhara Residential Area.
+            </p>
+
+            <div class="notice warning">
+                The current reporting API requires coordinates and a valid
+                residential block. The Bashundhara boundary polygon is not
+                yet enforced by the backend.
+            </div>
+
+            <div id="form-alert" class="notice hidden" role="alert"></div>
+
+            <form id="report-form" class="report-form">
+
+                <div class="form-field full-width">
+                    <label for="report-category">Issue Category *</label>
+                    <select id="report-category" required>
+                        <option value="">Loading categories...</option>
+                    </select>
+                </div>
+
+                <div class="form-field full-width">
+                    <label for="report-title">Report Title *</label>
+                    <input
+                        type="text"
+                        id="report-title"
+                        maxlength="200"
+                        placeholder="e.g. Damaged road near Block C"
+                        required
+                    >
+                </div>
+
+                <div class="form-field full-width">
+                    <label for="report-description">Description *</label>
+                    <textarea
+                        id="report-description"
+                        placeholder="Describe the issue, its location, and how it affects residents."
+                        required
+                    ></textarea>
+                </div>
+
+                <div class="form-field">
+                    <label for="report-block">Residential Block *</label>
+                    <select id="report-block" required>
+                        <option value="">Select block</option>
+                        <option>Block A</option>
+                        <option>Block B</option>
+                        <option>Block C</option>
+                        <option>Block D</option>
+                        <option>Block E</option>
+                        <option>Block F</option>
+                        <option>Block G</option>
+                        <option>Block H</option>
+                        <option>Block I</option>
+                        <option>Block J</option>
+                        <option>Block K</option>
+                        <option>Block L</option>
+                        <option>Block M</option>
+                    </select>
+                </div>
+
+                <div class="form-field">
+                    <label for="location-description">Location Details</label>
+                    <input
+                        type="text"
+                        id="location-description"
+                        placeholder="Road, building, landmark, etc."
+                    >
+                </div>
+
+                <div class="form-field full-width">
+                    <label>Issue Coordinates *</label>
+
+                    <div class="notice info">
+                        Use GPS to capture your current position, or enter
+                        the issue's coordinates manually.
+                    </div>
+
+                    <button
+                        type="button"
+                        id="btn-get-location"
+                        class="btn btn-outline"
+                    >
+                        Use My Current GPS Location
+                    </button>
+
+                    <div class="coordinate-grid">
+                        <div class="form-field">
+                            <label for="report-latitude">Latitude *</label>
+                            <input
+                                type="number"
+                                id="report-latitude"
+                                step="any"
+                                min="-90"
+                                max="90"
+                                placeholder="e.g. 23.8103"
+                                required
+                            >
+                        </div>
+
+                        <div class="form-field">
+                            <label for="report-longitude">Longitude *</label>
+                            <input
+                                type="number"
+                                id="report-longitude"
+                                step="any"
+                                min="-180"
+                                max="180"
+                                placeholder="e.g. 90.4125"
+                                required
+                            >
+                        </div>
+                    </div>
+
+                    <p id="gps-status" class="form-help">
+                        GPS permission is requested only when you press
+                        the location button.
+                    </p>
+                </div>
+
+                <div class="form-field full-width">
+                    <label for="report-images">Photos (optional)</label>
+                    <input
+                        type="file"
+                        id="report-images"
+                        accept="image/jpeg,image/png,image/webp"
+                        multiple
+                    >
+                    <span class="image-upload-help">
+                        JPEG, PNG, or WebP; up to 5 MB each and 5 images per report.
+                        Images are private and visible only to you and the currently assigned authority.
+                    </span>
+                    <div id="report-image-preview" class="report-image-preview"></div>
+                </div>
+
+                <div class="form-field full-width">
+                    <button
+                        type="submit"
+                        id="btn-submit-report"
+                        class="btn"
+                    >
+                        Submit Report
+                    </button>
+                </div>
+
+            </form>
+        </section>
+
+        <!-- My Reports -->
+        <section id="my-reports-section" class="citizen-panel hidden">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                <div>
+                    <h3>My Reports</h3>
+                    <p class="muted">
+                        View the reports submitted through your account.
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    id="btn-refresh-reports"
+                    class="btn btn-outline"
+                >
+                    Refresh
+                </button>
+            </div>
+
+            <div id="reports-alert" class="notice hidden" role="alert"></div>
+            <div id="reports-list">
+                <p class="muted">Your reports will appear here.</p>
+            </div>
+        </section>
+
+        <section id="map-section" class="citizen-panel hidden">
+            <h3>Community Issue Map</h3>
+            <p class="muted">
+                Explore non-rejected community reports. Reporter identities and
+                private descriptions are not shown on map markers.
+            </p>
+            <div class="map-legend" aria-label="Report status legend">
+                <span style="--marker-color:#eab308">Submitted</span>
+                <span style="--marker-color:#2563eb">Verified</span>
+                <span style="--marker-color:#f97316">In Progress</span>
+                <span style="--marker-color:#16a34a">Resolved</span>
+            </div>
+            <div id="map-notice" class="notice info" role="status" aria-live="polite">
+                The report map has not been loaded yet.
+            </div>
+            <button type="button" id="btn-refresh-map" class="btn btn-outline">
+                Refresh Map
+            </button>
+            <div id="citizen-report-map" aria-label="Map of eligible community reports"></div>
+        </section>
+
+        <section id="safety-section" class="citizen-panel hidden">
+            <h3>Fire Safety Map and Incident Reporting</h3>
+            <div class="notice warning" role="note">
+                CivicConnect is not an emergency dispatch service. For an active
+                fire, gas leak, or immediate danger, call 999 now.
+            </div>
+            <p class="muted">
+                The map displays active authorized hazard zones and verified
+                hydrants only. Citizen incident reports do not automatically
+                become public hazard zones.
+            </p>
+            <div class="map-legend" aria-label="Fire safety map legend">
+                <span style="--marker-color:#dc2626">Authorized hazard zone</span>
+                <span style="--marker-color:#2563eb">Verified water hydrant</span>
+            </div>
+            <div id="safety-map-notice" class="notice info" role="status" aria-live="polite">
+                Loading verified safety map data...
+            </div>
+            <button type="button" id="btn-refresh-safety-map" class="btn btn-outline">
+                Refresh Safety Map
+            </button>
+            <div id="safety-map" aria-label="Map of verified hazard zones and water hydrants"></div>
+
+            <h4>Verified Emergency Resources</h4>
+            <div id="emergency-resource-list" aria-live="polite">
+                <p class="muted">Loading verified resources...</p>
+            </div>
+
+            <hr>
+            <h4>Report a Fire or Safety Incident</h4>
+            <p class="muted">
+                This form records a report for follow-up; it does not dispatch emergency services.
+            </p>
+            <div id="incident-alert" class="notice hidden" role="alert"></div>
+            <form id="incident-form" class="report-form">
+                <div class="form-field">
+                    <label for="incident-type">Incident type *</label>
+                    <select id="incident-type" required>
+                        <option value="">Select type</option>
+                        <option value="FIRE_OUTBREAK">Fire outbreak</option>
+                        <option value="GAS_LEAK">Gas leak</option>
+                        <option value="ELECTRICAL_HAZARD">Electrical hazard</option>
+                        <option value="BLOCKED_FIRE_ACCESS">Blocked fire-truck access</option>
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="incident-severity">Severity *</label>
+                    <select id="incident-severity" required>
+                        <option value="">Select severity</option>
+                        <option value="LOW">Low</option>
+                        <option value="MEDIUM">Medium</option>
+                        <option value="HIGH">High</option>
+                        <option value="CRITICAL">Critical</option>
+                    </select>
+                </div>
+                <div class="form-field full-width">
+                    <label for="incident-title">Title *</label>
+                    <input id="incident-title" maxlength="200" required>
+                </div>
+                <div class="form-field full-width">
+                    <label for="incident-description">Details *</label>
+                    <textarea id="incident-description" maxlength="5000" required></textarea>
+                </div>
+                <div class="form-field">
+                    <label for="incident-block">Block *</label>
+                    <select id="incident-block" required>
+                        <option value="">Select block</option>
+                        <option>Block A</option><option>Block B</option>
+                        <option>Block C</option><option>Block D</option>
+                        <option>Block E</option><option>Block F</option>
+                        <option>Block G</option><option>Block H</option>
+                        <option>Block I</option><option>Block J</option>
+                        <option>Block K</option><option>Block L</option>
+                        <option>Block M</option>
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="incident-location-description">Location details</label>
+                    <input id="incident-location-description" maxlength="500">
+                </div>
+                <div class="form-field">
+                    <label for="incident-latitude">Latitude *</label>
+                    <input id="incident-latitude" type="number" step="any" min="-90" max="90" required>
+                </div>
+                <div class="form-field">
+                    <label for="incident-longitude">Longitude *</label>
+                    <input id="incident-longitude" type="number" step="any" min="-180" max="180" required>
+                </div>
+                <div class="form-field full-width">
+                    <button type="button" id="btn-incident-gps" class="btn btn-outline">
+                        Use Current GPS Location
+                    </button>
+                    <span id="incident-gps-status" class="image-upload-help">
+                        GPS is requested only when you press the button.
+                    </span>
+                </div>
+                <div class="form-field full-width">
+                    <button type="submit" id="btn-submit-incident" class="btn btn-danger">
+                        Submit Safety Incident
+                    </button>
+                </div>
+            </form>
+
+            <div class="section-header">
+                <h4>My Safety Reports</h4>
+                <button type="button" id="btn-refresh-incidents" class="btn btn-outline">
+                    Refresh My Reports
+                </button>
+            </div>
+            <div id="incidents-list" aria-live="polite">
+                <p class="muted">Your submitted safety reports will appear here.</p>
+            </div>
+        </section>
+
+        <!-- Future Modules -->
+        <section class="citizen-section">
+            <div class="section-header">
+                <h3>Upcoming Citizen Services</h3>
+                <p>Additional community services planned for future phases.</p>
+            </div>
+
+            <div class="portals-grid">
+                <div class="portal-card">
+                    <div class="portal-icon">&#128680;</div>
+                    <h3>Fire &amp; Safety Module (F11)</h3>
+                    <p>
+                        Report fire, gas leaks, electrical risks, and view
+                        emergency assembly zones.
+                    </p>
+                    <span class="badge badge-pending">
+                        Available in Phase 6
+                    </span>
+                </div>
+            </div>
+        </section>
+
     </main>
 
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="../js/api.js"></script>
+
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
-            const token = window.API.getToken();
-            if (!token) {
-                // If not logged in, redirect to login
+
+            const formSection =
+                document.getElementById('report-form-section');
+
+            const reportsSection =
+                document.getElementById('my-reports-section');
+
+            const mapSection =
+                document.getElementById('map-section');
+
+            const safetySection =
+                document.getElementById('safety-section');
+
+            const mapNotice =
+                document.getElementById('map-notice');
+
+            const reportMapElement =
+                document.getElementById('citizen-report-map');
+
+            const safetyMapElement =
+                document.getElementById('safety-map');
+
+            const safetyMapNotice =
+                document.getElementById('safety-map-notice');
+
+            const formAlert =
+                document.getElementById('form-alert');
+
+            const reportsAlert =
+                document.getElementById('reports-alert');
+
+            const reportsListElement =
+                document.getElementById('reports-list');
+
+            let categoriesLoaded = false;
+            let reportMap = null;
+            let reportMapMarkers = null;
+            let safetyMap = null;
+            let safetyMapMarkers = null;
+            const reportHistoryCache = new Map();
+            const reportHistoryRequests = new Map();
+            const assignmentHistoryCache = new Map();
+            const assignmentHistoryRequests = new Map();
+            const imagePreviewElement =
+                document.getElementById('report-image-preview');
+            const imageInputElement =
+                document.getElementById('report-images');
+            let imagePreviewUrls = [];
+
+            const MAX_REPORT_IMAGES = 5;
+            const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+            const ALLOWED_IMAGE_TYPES = new Set([
+                'image/jpeg',
+                'image/png',
+                'image/webp'
+            ]);
+
+            function showNotice(element, message, type = 'info') {
+                element.textContent = message;
+                element.className = `notice ${type}`;
+                element.classList.remove('hidden');
+            }
+
+            function hideNotice(element) {
+                element.textContent = '';
+                element.className = 'notice hidden';
+            }
+
+            function validateImageFiles(files) {
+                if (files.length > MAX_REPORT_IMAGES) {
+                    return `Choose no more than ${MAX_REPORT_IMAGES} images.`;
+                }
+
+                for (const file of files) {
+                    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+                        return 'Only JPEG, PNG, and WebP images are supported.';
+                    }
+                    if (file.size === 0 || file.size > MAX_IMAGE_BYTES) {
+                        return 'Each image must be non-empty and no larger than 5 MB.';
+                    }
+                }
+
+                return null;
+            }
+
+            function updateImagePreview() {
+                imagePreviewUrls.forEach(url => URL.revokeObjectURL(url));
+                imagePreviewUrls = [];
+                imagePreviewElement.replaceChildren();
+
+                const files = Array.from(imageInputElement.files || []);
+                const validationMessage = validateImageFiles(files);
+                if (validationMessage) {
+                    showNotice(formAlert, validationMessage, 'error');
+                    return;
+                }
+
+                files.forEach(file => {
+                    const preview = document.createElement('div');
+                    const image = document.createElement('img');
+                    const objectUrl = URL.createObjectURL(file);
+                    imagePreviewUrls.push(objectUrl);
+                    image.src = objectUrl;
+                    image.alt = `Preview of ${file.name}`;
+                    preview.appendChild(image);
+                    preview.appendChild(createTextElement(
+                        'span',
+                        'image-upload-help',
+                        file.name
+                    ));
+                    imagePreviewElement.appendChild(preview);
+                });
+
+                if (files.length > 0) hideNotice(formAlert);
+            }
+
+            async function uploadReportImages(reportId, files) {
+                let uploadedCount = 0;
+                for (const file of files) {
+                    try {
+                        await window.API.uploadImage(
+                            `/reports/${encodeURIComponent(reportId)}/images`,
+                            file
+                        );
+                        uploadedCount++;
+                    } catch (error) {
+                        return { uploadedCount, error };
+                    }
+                }
+                return { uploadedCount, error: null };
+            }
+
+            async function renderPrivateReportImages(
+                panel,
+                reportId,
+                images = null
+            ) {
+                panel.replaceChildren(
+                    createTextElement('p', 'muted', 'Loading private photos...')
+                );
+
+                try {
+                    let reportImages = images;
+                    if (!reportImages) {
+                        const response = await window.API.get(
+                            `/reports/${encodeURIComponent(reportId)}/images`
+                        );
+                        if (
+                            !response.success ||
+                            !Array.isArray(response.data?.images)
+                        ) {
+                            throw new Error('Unexpected report images response.');
+                        }
+                        reportImages = response.data.images;
+                    }
+
+                    panel.replaceChildren();
+                    if (reportImages.length === 0) {
+                        panel.appendChild(createTextElement(
+                            'p',
+                            'muted',
+                            'No photos have been uploaded for this report.'
+                        ));
+                    } else {
+                        const grid = document.createElement('div');
+                        grid.className = 'private-image-grid';
+                        const signedUrls = await Promise.all(
+                            reportImages.map(image =>
+                                window.API.createPrivateImageUrl(
+                                    image.storage_path
+                                )
+                            )
+                        );
+                        reportImages.forEach((image, index) => {
+                            const link = document.createElement('a');
+                            link.href = signedUrls[index];
+                            link.target = '_blank';
+                            link.rel = 'noopener noreferrer';
+                            link.setAttribute(
+                                'aria-label',
+                                'Open private report photo in a new tab'
+                            );
+                            const photo = document.createElement('img');
+                            photo.src = signedUrls[index];
+                            photo.alt = 'Private evidence attached to this report';
+                            link.appendChild(photo);
+                            grid.appendChild(link);
+                        });
+                        panel.appendChild(grid);
+                    }
+
+                    const uploadLabel = createTextElement(
+                        'label',
+                        'image-upload-help',
+                        'Add photos to this report'
+                    );
+                    const uploadInput = document.createElement('input');
+                    uploadInput.type = 'file';
+                    uploadInput.accept = 'image/jpeg,image/png,image/webp';
+                    uploadInput.multiple = true;
+                    uploadLabel.appendChild(uploadInput);
+                    panel.appendChild(uploadLabel);
+
+                    uploadInput.addEventListener('change', async () => {
+                        const files = Array.from(uploadInput.files || []);
+                        const validationMessage = validateImageFiles(files);
+                        if (validationMessage) {
+                            panel.appendChild(createTextElement(
+                                'p',
+                                'notice error',
+                                validationMessage
+                            ));
+                            return;
+                        }
+                        if (reportImages.length + files.length > MAX_REPORT_IMAGES) {
+                            panel.appendChild(createTextElement(
+                                'p',
+                                'notice error',
+                                `A report can have no more than ${MAX_REPORT_IMAGES} images.`
+                            ));
+                            return;
+                        }
+
+                        uploadInput.disabled = true;
+                        try {
+                            const uploadResult =
+                                await uploadReportImages(reportId, files);
+                            await renderPrivateReportImages(panel, reportId);
+                            if (uploadResult.error) {
+                                panel.appendChild(createTextElement(
+                                    'p',
+                                    'notice error',
+                                    uploadResult.error.message ||
+                                        'Some photos could not be uploaded.'
+                                ));
+                            }
+                        } catch (error) {
+                            console.error('Report image upload error:', error);
+                            panel.appendChild(createTextElement(
+                                'p',
+                                'notice error',
+                                error.message || 'Unable to upload report photos.'
+                            ));
+                        } finally {
+                            uploadInput.disabled = false;
+                        }
+                    });
+                } catch (error) {
+                    console.error('Private report image loading error:', error);
+                    if (error.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
+                        return;
+                    }
+                    panel.replaceChildren(createTextElement(
+                        'p',
+                        'notice error',
+                        error.message || 'Unable to load private report photos.'
+                    ));
+                }
+            }
+
+            function showForm() {
+                formSection.classList.remove('hidden');
+                reportsSection.classList.add('hidden');
+                mapSection.classList.add('hidden');
+                safetySection.classList.add('hidden');
+            }
+
+            function showReports() {
+                formSection.classList.add('hidden');
+                reportsSection.classList.remove('hidden');
+                mapSection.classList.add('hidden');
+                safetySection.classList.add('hidden');
+                loadMyReports();
+            }
+
+            function showCommunityMap() {
+                formSection.classList.add('hidden');
+                reportsSection.classList.add('hidden');
+                mapSection.classList.remove('hidden');
+                safetySection.classList.add('hidden');
+                loadCitizenReportMap();
+            }
+
+            function showSafetyModule() {
+                formSection.classList.add('hidden');
+                reportsSection.classList.add('hidden');
+                mapSection.classList.add('hidden');
+                safetySection.classList.remove('hidden');
+                loadSafetyModule();
+            }
+
+            function initializeCitizenReportMap() {
+                if (!window.L) {
+                    showNotice(
+                        mapNotice,
+                        'The map library could not be loaded. Please try again later.',
+                        'error'
+                    );
+                    return false;
+                }
+
+                if (!reportMap) {
+                    reportMap = window.L.map(reportMapElement)
+                        .setView([23.8103, 90.4255], 13);
+                    window.L.tileLayer(
+                        'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        {
+                            maxZoom: 19,
+                            attribution: '&copy; OpenStreetMap contributors'
+                        }
+                    ).addTo(reportMap);
+                    reportMapMarkers = window.L.layerGroup().addTo(reportMap);
+                }
+
+                return true;
+            }
+
+            async function loadCitizenReportMap() {
+                if (!initializeCitizenReportMap()) return;
+
+                showNotice(mapNotice, 'Loading community reports...', 'info');
+                try {
+                    const response = await window.API.get('/reports/map');
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.reports)
+                    ) {
+                        throw new Error('Unexpected community map response.');
+                    }
+
+                    reportMapMarkers.clearLayers();
+                    const validLocations = [];
+                    const statusColors = {
+                        Submitted: '#eab308',
+                        Verified: '#2563eb',
+                        'In Progress': '#f97316',
+                        Resolved: '#16a34a',
+                        Closed: '#16a34a'
+                    };
+
+                    response.data.reports.forEach(report => {
+                        const latitude = Number(report.latitude);
+                        const longitude = Number(report.longitude);
+                        if (
+                            !Number.isFinite(latitude) ||
+                            !Number.isFinite(longitude) ||
+                            latitude < -90 || latitude > 90 ||
+                            longitude < -180 || longitude > 180
+                        ) {
+                            return;
+                        }
+
+                        validLocations.push([latitude, longitude]);
+                        const color =
+                            statusColors[report.status] || '#64748b';
+                        const popup = document.createElement('div');
+                        popup.appendChild(createTextElement(
+                            'strong',
+                            '',
+                            report.title || 'Community report'
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Status: ${report.status || 'Unknown'}`
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Category: ${report.category_name || 'Not specified'}`
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            report.block || 'Block unavailable'
+                        ));
+                        window.L.circleMarker([latitude, longitude], {
+                            radius: 8,
+                            color,
+                            fillColor: color,
+                            fillOpacity: 0.85
+                        }).bindPopup(popup).addTo(reportMapMarkers);
+                    });
+
+                    if (validLocations.length === 0) {
+                        showNotice(
+                            mapNotice,
+                            'No eligible community reports are available to display.',
+                            'info'
+                        );
+                    } else {
+                        mapNotice.className = 'notice hidden';
+                        mapNotice.textContent = '';
+                        if (validLocations.length === 1) {
+                            reportMap.setView(validLocations[0], 15);
+                        } else {
+                            reportMap.fitBounds(validLocations, {
+                                padding: [24, 24],
+                                maxZoom: 15
+                            });
+                        }
+                    }
+
+                    window.requestAnimationFrame(() =>
+                        reportMap.invalidateSize()
+                    );
+                } catch (error) {
+                    console.error('Citizen report map error:', error);
+                    if (error.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
+                        return;
+                    }
+                    showNotice(
+                        mapNotice,
+                        error.message || 'Unable to load the community report map.',
+                        'error'
+                    );
+                }
+            }
+
+            function initializeSafetyMap() {
+                if (!window.L) {
+                    showNotice(
+                        safetyMapNotice,
+                        'The map library could not be loaded.',
+                        'error'
+                    );
+                    return false;
+                }
+
+                if (!safetyMap) {
+                    safetyMap = window.L.map(safetyMapElement)
+                        .setView([23.8103, 90.4255], 13);
+                    window.L.tileLayer(
+                        'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        {
+                            maxZoom: 19,
+                            attribution: '&copy; OpenStreetMap contributors'
+                        }
+                    ).addTo(safetyMap);
+                    safetyMapMarkers = window.L.layerGroup().addTo(safetyMap);
+                }
+                return true;
+            }
+
+            async function loadSafetyMap() {
+                if (!initializeSafetyMap()) return;
+
+                showNotice(
+                    safetyMapNotice,
+                    'Loading active hazard zones and verified hydrants...',
+                    'info'
+                );
+
+                try {
+                    const response = await window.API.get('/safety/map');
+                    const zones = response.data?.hazard_zones;
+                    const hydrants = response.data?.hydrants;
+                    if (
+                        !response.success ||
+                        !Array.isArray(zones) ||
+                        !Array.isArray(hydrants)
+                    ) {
+                        throw new Error('Unexpected safety map response.');
+                    }
+
+                    safetyMapMarkers.clearLayers();
+                    const validLocations = [];
+
+                    zones.forEach(zone => {
+                        const latitude = Number(zone.center_latitude);
+                        const longitude = Number(zone.center_longitude);
+                        if (
+                            !Number.isFinite(latitude) ||
+                            !Number.isFinite(longitude) ||
+                            latitude < -90 || latitude > 90 ||
+                            longitude < -180 || longitude > 180
+                        ) return;
+
+                        validLocations.push([latitude, longitude]);
+                        const popup = document.createElement('div');
+                        popup.appendChild(createTextElement(
+                            'strong',
+                            '',
+                            zone.title || 'Authorized hazard zone'
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Hazard: ${zone.hazard_type || 'Not specified'}`
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Severity: ${zone.severity || 'Not specified'}`
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Block: ${zone.block || 'Not specified'}`
+                        ));
+
+                        let geometry = null;
+                        if (zone.polygon_geojson) {
+                            try {
+                                geometry = typeof zone.polygon_geojson === 'string'
+                                    ? JSON.parse(zone.polygon_geojson)
+                                    : zone.polygon_geojson;
+                            } catch (error) {
+                                console.warn(
+                                    'Skipping malformed safety-zone geometry:',
+                                    error.message
+                                );
+                            }
+                        }
+
+                        const hazardLayer = geometry
+                            ? window.L.geoJSON(geometry, {
+                                style: {
+                                    color: '#dc2626',
+                                    fillColor: '#dc2626',
+                                    fillOpacity: 0.18
+                                }
+                            })
+                            : window.L.circle(
+                                [latitude, longitude],
+                                {
+                                    radius: Math.max(
+                                        1,
+                                        Number(zone.radius_meters) || 50
+                                    ),
+                                    color: '#dc2626',
+                                    fillColor: '#dc2626',
+                                    fillOpacity: 0.18
+                                }
+                            );
+                        hazardLayer.bindPopup(popup).addTo(safetyMapMarkers);
+                    });
+
+                    hydrants.forEach(hydrant => {
+                        const latitude = Number(hydrant.latitude);
+                        const longitude = Number(hydrant.longitude);
+                        if (
+                            !Number.isFinite(latitude) ||
+                            !Number.isFinite(longitude) ||
+                            latitude < -90 || latitude > 90 ||
+                            longitude < -180 || longitude > 180
+                        ) return;
+
+                        validLocations.push([latitude, longitude]);
+                        const popup = document.createElement('div');
+                        popup.appendChild(createTextElement(
+                            'strong',
+                            '',
+                            hydrant.name || 'Verified water hydrant'
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            hydrant.address || 'Address unavailable'
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            hydrant.block || 'Block not specified'
+                        ));
+                        if (hydrant.contact_phone) {
+                            popup.appendChild(createTextElement(
+                                'div',
+                                '',
+                                `Contact: ${hydrant.contact_phone}`
+                            ));
+                        }
+                        window.L.circleMarker([latitude, longitude], {
+                            radius: 8,
+                            color: '#1d4ed8',
+                            fillColor: '#2563eb',
+                            fillOpacity: 0.9
+                        }).bindPopup(popup).addTo(safetyMapMarkers);
+                    });
+
+                    if (validLocations.length === 0) {
+                        showNotice(
+                            safetyMapNotice,
+                            'No active authorized hazards or verified hydrants are currently available. No locations have been inferred.',
+                            'info'
+                        );
+                    } else {
+                        safetyMapNotice.className = 'notice hidden';
+                        safetyMapNotice.textContent = '';
+                        if (validLocations.length === 1) {
+                            safetyMap.setView(validLocations[0], 15);
+                        } else {
+                            safetyMap.fitBounds(validLocations, {
+                                padding: [24, 24],
+                                maxZoom: 15
+                            });
+                        }
+                    }
+                    window.requestAnimationFrame(() =>
+                        safetyMap.invalidateSize()
+                    );
+                } catch (error) {
+                    console.error('Safety map loading error:', error);
+                    if (error.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
+                        return;
+                    }
+                    showNotice(
+                        safetyMapNotice,
+                        error.message || 'Unable to load the safety map.',
+                        'error'
+                    );
+                }
+            }
+
+            async function loadEmergencyResources() {
+                const list = document.getElementById(
+                    'emergency-resource-list'
+                );
+                list.replaceChildren(
+                    createTextElement('p', 'muted', 'Loading verified resources...')
+                );
+
+                try {
+                    const response =
+                        await window.API.get('/safety/resources');
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.resources)
+                    ) {
+                        throw new Error('Unexpected emergency resource response.');
+                    }
+
+                    if (response.data.resources.length === 0) {
+                        list.replaceChildren(createTextElement(
+                            'p',
+                            'muted',
+                            'No verified emergency resources are currently listed. Do not rely on unverified map data.'
+                        ));
+                        return;
+                    }
+
+                    list.replaceChildren();
+                    response.data.resources.forEach(resource => {
+                        const card = document.createElement('article');
+                        card.className = 'report-card';
+                        card.appendChild(createTextElement(
+                            'h5',
+                            '',
+                            resource.name || 'Emergency resource'
+                        ));
+                        [
+                            `Type: ${resource.category || 'Not specified'}`,
+                            `Address: ${resource.address || 'Not specified'}`,
+                            `Block: ${resource.block || 'Not specified'}`,
+                            `Hours: ${resource.operational_hours || 'Not specified'}`,
+                            `Last verified: ${formatDate(resource.last_inspected_at)}`
+                        ].forEach(detail => card.appendChild(
+                            createTextElement('p', 'muted', detail)
+                        ));
+
+                        const phone = String(resource.contact_phone || '').trim();
+                        if (/^\+?[0-9()\s-]{4,24}$/.test(phone)) {
+                            const link = createTextElement(
+                                'a',
+                                'btn btn-outline',
+                                `Call ${phone}`
+                            );
+                            link.href = `tel:${phone.replace(/[\s()-]/g, '')}`;
+                            card.appendChild(link);
+                        }
+                        list.appendChild(card);
+                    });
+                } catch (error) {
+                    console.error('Emergency resources loading error:', error);
+                    if (error.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
+                        return;
+                    }
+                    list.replaceChildren(createTextElement(
+                        'p',
+                        'notice error',
+                        error.message || 'Unable to load verified resources.'
+                    ));
+                }
+            }
+
+            async function loadMyIncidents() {
+                const list = document.getElementById('incidents-list');
+                list.replaceChildren(
+                    createTextElement('p', 'muted', 'Loading your safety reports...')
+                );
+
+                try {
+                    const response = await window.API.get('/incidents/my');
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.incidents)
+                    ) {
+                        throw new Error('Unexpected safety report response.');
+                    }
+                    if (response.data.incidents.length === 0) {
+                        list.replaceChildren(createTextElement(
+                            'p',
+                            'muted',
+                            'You have not submitted any safety reports.'
+                        ));
+                        return;
+                    }
+
+                    list.replaceChildren();
+                    response.data.incidents.forEach(incident => {
+                        const card = document.createElement('article');
+                        card.className = 'report-card';
+                        card.appendChild(createTextElement(
+                            'h5',
+                            '',
+                            incident.title || 'Safety incident'
+                        ));
+                        [
+                            `Reference: ${incident.tracking_code || 'Unavailable'}`,
+                            `Type: ${incidentTypeLabel(incident.incident_type)}`,
+                            `Severity: ${incident.severity || 'Unspecified'}`,
+                            `Status: ${incident.status || 'Reported'}`,
+                            `Location: ${incident.block || 'Block not specified'}`,
+                            `Reported: ${formatDate(incident.created_at)}`
+                        ].forEach(detail => card.appendChild(
+                            createTextElement('p', 'muted', detail)
+                        ));
+                        list.appendChild(card);
+                    });
+                } catch (error) {
+                    console.error('My safety reports loading error:', error);
+                    if (error.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
+                        return;
+                    }
+                    list.replaceChildren(createTextElement(
+                        'p',
+                        'notice error',
+                        error.message || 'Unable to load your safety reports.'
+                    ));
+                }
+            }
+
+            function incidentTypeLabel(value) {
+                const labels = {
+                    FIRE_OUTBREAK: 'Fire outbreak',
+                    GAS_LEAK: 'Gas leak',
+                    ELECTRICAL_HAZARD: 'Electrical hazard',
+                    BLOCKED_FIRE_ACCESS: 'Blocked fire-truck access'
+                };
+                return labels[value] || 'Safety incident';
+            }
+
+            async function loadSafetyModule() {
+                await Promise.all([
+                    loadSafetyMap(),
+                    loadEmergencyResources(),
+                    loadMyIncidents()
+                ]);
+            }
+
+            function formatDate(value) {
+                if (!value) return 'Date unavailable';
+
+                const date = new Date(value);
+
+                if (Number.isNaN(date.getTime())) {
+                    return 'Date unavailable';
+                }
+
+                return date.toLocaleString();
+            }
+
+            // Safely create text elements without inserting
+            // server-provided content as HTML.
+            function createTextElement(tag, className, value) {
+                const element = document.createElement(tag);
+                if (className) element.className = className;
+                element.textContent =
+                    value === null || value === undefined
+                        ? ''
+                        : String(value);
+                return element;
+            }
+
+            function renderStatusHistory(timeline, history) {
+                if (history.length === 0) {
+                    timeline.replaceChildren(
+                        createTextElement(
+                            'p',
+                            'muted',
+                            'No status history is available yet.'
+                        )
+                    );
+                    return;
+                }
+
+                const list = document.createElement('ol');
+                list.className = 'status-timeline';
+
+                history.forEach(entry => {
+                    const item = document.createElement('li');
+                    item.className = 'status-timeline-entry';
+                    item.appendChild(createTextElement(
+                        'p',
+                        'status-history-status',
+                        entry.new_status || 'Status update'
+                    ));
+
+                    if (entry.previous_status) {
+                        item.appendChild(createTextElement(
+                            'p',
+                            'status-history-previous',
+                            `Previous status: ${entry.previous_status}`
+                        ));
+                    }
+
+                    item.appendChild(createTextElement(
+                        'p',
+                        'status-history-time',
+                        formatDate(entry.created_at)
+                    ));
+
+                    if (
+                        typeof entry.reason === 'string' &&
+                        entry.reason.trim()
+                    ) {
+                        item.appendChild(createTextElement(
+                            'p',
+                            'status-history-reason',
+                            `Reason: ${entry.reason}`
+                        ));
+                    }
+
+                    list.appendChild(item);
+                });
+
+                timeline.replaceChildren(list);
+            }
+
+            async function requestReportStatusHistory(reportId) {
+                if (reportHistoryCache.has(reportId)) {
+                    return reportHistoryCache.get(reportId);
+                }
+
+                if (reportHistoryRequests.has(reportId)) {
+                    return reportHistoryRequests.get(reportId);
+                }
+
+                const request = (async () => {
+                    const response = await window.API.get(
+                        `/reports/my/${encodeURIComponent(reportId)}/history`
+                    );
+
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.history)
+                    ) {
+                        throw new Error('Unexpected report history response.');
+                    }
+
+                    reportHistoryCache.set(reportId, response.data.history);
+                    return response.data.history;
+                })();
+
+                reportHistoryRequests.set(reportId, request);
+                try {
+                    return await request;
+                } finally {
+                    if (reportHistoryRequests.get(reportId) === request) {
+                        reportHistoryRequests.delete(reportId);
+                    }
+                }
+            }
+
+            async function loadReportStatusHistory(
+                reportId,
+                timeline,
+                button
+            ) {
+                button.dataset.historyLoading = 'true';
+                timeline.setAttribute('aria-busy', 'true');
+                timeline.replaceChildren(
+                    createTextElement(
+                        'p',
+                        'muted',
+                        'Loading status history...'
+                    )
+                );
+
+                try {
+                    const history =
+                        await requestReportStatusHistory(reportId);
+                    renderStatusHistory(timeline, history);
+                    button.dataset.historyLoaded = 'true';
+                } catch (err) {
+                    console.error('Report status history error:', err);
+                    timeline.replaceChildren(
+                        createTextElement(
+                            'p',
+                            'notice error',
+                            err.message || 'Unable to load status history.'
+                        )
+                    );
+                } finally {
+                    delete button.dataset.historyLoading;
+                    timeline.removeAttribute('aria-busy');
+                    button.textContent =
+                        button.getAttribute('aria-expanded') === 'true'
+                            ? 'Hide Status History'
+                            : 'View Status History';
+                }
+            }
+
+            function authorityLabel(authority) {
+                if (!authority) return 'Unknown authority';
+                const name = authority.name || authority.code || 'Authority';
+                return authority.code
+                    ? `${name} (${authority.code})`
+                    : name;
+            }
+
+            function assignmentStatusLabel(status) {
+                const labels = {
+                    AUTO_ASSIGNED: 'Automatically assigned',
+                    PENDING_ACCEPTANCE: 'Awaiting DNCC acceptance',
+                    ACCEPTED: 'Accepted by DNCC',
+                    SUPERSEDED: 'Superseded by a later transfer'
+                };
+                return Object.prototype.hasOwnProperty.call(labels, status)
+                    ? labels[status]
+                    : 'Status unavailable';
+            }
+
+            function renderAssignmentHistory(timeline, result) {
+                if (result.history.length === 0) {
+                    timeline.replaceChildren(
+                        createTextElement(
+                            'p',
+                            'muted',
+                            'No assignment history records are available.'
+                        )
+                    );
+                } else {
+                    const list = document.createElement('ol');
+                    list.className = 'status-timeline';
+
+                    result.history.forEach(entry => {
+                        const item = document.createElement('li');
+                        item.className = 'status-timeline-entry';
+
+                        const transferLabel = entry.from_authority
+                            ? `Authority transfer: ${authorityLabel(entry.from_authority)} to ${authorityLabel(entry.to_authority)}`
+                            : entry.actor === null
+                                ? `Automatic assignment to ${authorityLabel(entry.to_authority)}`
+                                : `Initial assignment to ${authorityLabel(entry.to_authority)}`;
+                        item.appendChild(createTextElement(
+                            'p',
+                            'status-history-status',
+                            transferLabel
+                        ));
+                        item.appendChild(createTextElement(
+                            'p',
+                            'status-history-previous',
+                            `Assignment status: ${assignmentStatusLabel(entry.status)}`
+                        ));
+                        item.appendChild(createTextElement(
+                            'p',
+                            'status-history-time',
+                            `Assigned: ${formatDate(entry.assigned_at)}`
+                        ));
+
+                        if (entry.responded_at) {
+                            item.appendChild(createTextElement(
+                                'p',
+                                'status-history-time',
+                                `${entry.status === 'ACCEPTED' ? 'Accepted' : 'Responded'}: ${formatDate(entry.responded_at)}`
+                            ));
+                        }
+                        if (entry.superseded_at) {
+                            item.appendChild(createTextElement(
+                                'p',
+                                'status-history-time',
+                                `Superseded: ${formatDate(entry.superseded_at)}`
+                            ));
+                        }
+                        if (entry.actor?.display_name) {
+                            item.appendChild(createTextElement(
+                                'p',
+                                'status-history-time',
+                                `Actor: ${entry.actor.display_name}`
+                            ));
+                        }
+
+                        list.appendChild(item);
+                    });
+
+                    timeline.replaceChildren(list);
+                }
+
+                if (result.history_complete === false) {
+                    timeline.appendChild(createTextElement(
+                        'p',
+                        'notice warning',
+                        'Some older assignment history is unavailable. Only recorded assignment events are shown.'
+                    ));
+                }
+            }
+
+            async function requestAssignmentHistory(reportId) {
+                if (assignmentHistoryCache.has(reportId)) {
+                    return assignmentHistoryCache.get(reportId);
+                }
+
+                if (assignmentHistoryRequests.has(reportId)) {
+                    return assignmentHistoryRequests.get(reportId);
+                }
+
+                const request = (async () => {
+                    const response = await window.API.get(
+                        `/reports/${encodeURIComponent(reportId)}/assignment-history`
+                    );
+
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.history)
+                    ) {
+                        throw new Error('Unexpected assignment history response.');
+                    }
+
+                    assignmentHistoryCache.set(reportId, response.data);
+                    return response.data;
+                })();
+
+                assignmentHistoryRequests.set(reportId, request);
+                try {
+                    return await request;
+                } finally {
+                    if (assignmentHistoryRequests.get(reportId) === request) {
+                        assignmentHistoryRequests.delete(reportId);
+                    }
+                }
+            }
+
+            async function loadReportAssignmentHistory(
+                reportId,
+                timeline,
+                button
+            ) {
+                button.dataset.historyLoading = 'true';
+                timeline.setAttribute('aria-busy', 'true');
+                timeline.replaceChildren(
+                    createTextElement(
+                        'p',
+                        'muted',
+                        'Loading assignment history...'
+                    )
+                );
+
+                try {
+                    const result =
+                        await requestAssignmentHistory(reportId);
+                    renderAssignmentHistory(timeline, result);
+                    button.dataset.historyLoaded = 'true';
+                } catch (err) {
+                    console.error('Report assignment history error:', err);
+                    if (err.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
+                        return;
+                    }
+                    timeline.replaceChildren(
+                        createTextElement(
+                            'p',
+                            'notice error',
+                            err.message || 'Unable to load assignment history.'
+                        )
+                    );
+                } finally {
+                    delete button.dataset.historyLoading;
+                    timeline.removeAttribute('aria-busy');
+                    button.textContent =
+                        button.getAttribute('aria-expanded') === 'true'
+                            ? 'Hide Assignment History'
+                            : 'View Assignment History';
+                }
+            }
+
+            // 1. Validate Supabase session.
+            try {
+                const token = await window.API.getAccessToken();
+
+                if (!token) {
+                    window.location.href = '../login.html';
+                    return;
+                }
+
+                // 2. Retrieve authenticated database profile.
+                const res = await window.API.auth.getProfile();
+
+                if (!res.success || !res.data.user) {
+                    window.location.href = '../login.html';
+                    return;
+                }
+
+                const u = res.data.user;
+
+                if (u.role !== 'CITIZEN') {
+                    window.location.href = '../login.html';
+                    return;
+                }
+
+                document.getElementById('nav-user-name').textContent =
+                    u.fullName || u.email || 'Resident';
+
+                document.getElementById('profile-name').textContent =
+                    u.fullName || 'Resident Profile';
+
+                document.getElementById('profile-email').textContent =
+                    u.email || 'Not specified';
+
+                document.getElementById('profile-block').textContent =
+                    u.residentialBlock || 'Not specified';
+
+                document.getElementById('profile-phone').textContent =
+                    u.phoneNumber || 'Not specified';
+
+                document.getElementById('profile-address').textContent =
+                    u.houseRoadInfo || 'Not specified';
+
+                document.getElementById('profile-role-badge').textContent =
+                    u.role || 'CITIZEN';
+
+                // Preselect the resident's block if it matches
+                // the backend's accepted format.
+                const blockSelect =
+                    document.getElementById('report-block');
+
+                if (u.residentialBlock) {
+                    const normalizedBlock =
+                        /^Block\s+[A-M]$/i.test(u.residentialBlock)
+                            ? 'Block ' + u.residentialBlock.slice(-1).toUpperCase()
+                            : '';
+
+                    if (normalizedBlock) {
+                        blockSelect.value = normalizedBlock;
+                    }
+                }
+
+            } catch (err) {
+                console.error('Citizen authentication error:', err);
+
+                if (err.status === 401) {
+                    await window.API.signOut().catch(console.error);
+                }
+
+                alert('Unable to verify your session. Please sign in again.');
                 window.location.href = '../login.html';
                 return;
             }
 
-            try {
-                const res = await window.API.auth.getProfile();
-                if (res.success && res.data.user) {
-                    const u = res.data.user;
-                    document.getElementById('nav-user-name').textContent = u.fullName || u.email;
-                    document.getElementById('profile-name').textContent = u.fullName || 'Resident Profile';
-                    document.getElementById('profile-email').textContent = u.email;
-                    document.getElementById('profile-block').textContent = u.residentialBlock || 'Not specified';
-                    document.getElementById('profile-phone').textContent = u.phoneNumber || 'Not specified';
-                    document.getElementById('profile-address').textContent = u.houseRoadInfo || 'Not specified';
-                    document.getElementById('profile-role-badge').textContent = u.role;
-                }
-            } catch (err) {
-                console.error('Failed to load profile:', err);
-                if (err.status === 401) {
-                    window.API.clearToken();
-                    window.location.href = '../login.html';
+            // 3. Retrieve active report categories.
+            async function loadCategories() {
+                const categorySelect =
+                    document.getElementById('report-category');
+
+                categorySelect.innerHTML = '';
+
+                const loadingOption = document.createElement('option');
+                loadingOption.value = '';
+                loadingOption.textContent = 'Loading categories...';
+                categorySelect.appendChild(loadingOption);
+
+                try {
+                    const response =
+                        await window.API.get('/reports/categories');
+
+                    if (!response.success ||
+                        !Array.isArray(response.data?.categories)) {
+                        throw new Error('Unexpected category response.');
+                    }
+
+                    const categories = response.data.categories;
+
+                    categorySelect.innerHTML = '';
+
+                    const placeholder = document.createElement('option');
+                    placeholder.value = '';
+                    placeholder.textContent = 'Select an issue category';
+                    categorySelect.appendChild(placeholder);
+
+                    categories.forEach(category => {
+                        const option = document.createElement('option');
+                        option.value = category.id;
+                        option.textContent = category.name;
+                        categorySelect.appendChild(option);
+                    });
+
+                    categoriesLoaded = true;
+
+                    if (categories.length === 0) {
+                        showNotice(
+                            formAlert,
+                            'No active report categories are currently available.',
+                            'warning'
+                        );
+                    }
+
+                } catch (err) {
+                    console.error('Category loading error:', err);
+
+                    categorySelect.innerHTML = '';
+
+                    const option = document.createElement('option');
+                    option.value = '';
+                    option.textContent = 'Unable to load categories';
+                    categorySelect.appendChild(option);
+
+                    showNotice(
+                        formAlert,
+                        err.message || 'Unable to load report categories.',
+                        'error'
+                    );
                 }
             }
 
-            document.getElementById('btn-logout').addEventListener('click', () => {
-                window.API.clearToken();
-                window.location.href = '../index.html';
+            // 4. Retrieve only this citizen's reports.
+            async function loadMyReports() {
+                reportHistoryCache.clear();
+                assignmentHistoryCache.clear();
+                const reportsList =
+                    document.getElementById('reports-list');
+
+                reportsList.replaceChildren(
+                    createTextElement('p', 'muted', 'Loading your reports...')
+                );
+
+                hideNotice(reportsAlert);
+
+                try {
+                    const response =
+                        await window.API.get('/reports/my');
+
+                    if (!response.success ||
+                        !Array.isArray(response.data?.reports)) {
+                        throw new Error('Unexpected reports response.');
+                    }
+
+                    const reports = response.data.reports;
+
+                    if (reports.length === 0) {
+                        reportsList.replaceChildren(
+                            createTextElement(
+                                'p',
+                                'muted',
+                                'You have not submitted any reports yet.'
+                            )
+                        );
+                        return;
+                    }
+
+                    reportsList.replaceChildren();
+
+                    reports.forEach(report => {
+                        const card =
+                            document.createElement('article');
+
+                        card.className = 'report-card';
+
+                        const heading =
+                            createTextElement(
+                                'h4',
+                                '',
+                                report.title || 'Untitled report'
+                            );
+
+                        const tracking =
+                            createTextElement(
+                                'p',
+                                'muted',
+                                `Tracking Code: ${report.tracking_code || 'Unavailable'}`
+                            );
+
+                        const status =
+                            createTextElement(
+                                'span',
+                                'status-pill',
+                                report.status || 'Unknown'
+                            );
+
+                        const meta =
+                            createTextElement(
+                                'div',
+                                'report-meta',
+                                ''
+                            );
+
+                        [
+                            `Category: ${report.category_name || 'Not specified'}`,
+                            `Block: ${report.block || 'Not specified'}`,
+                            `Assigned authority: ${report.authority_name || 'Not assigned'}`,
+                            `Submitted: ${formatDate(report.created_at)}`
+                        ].forEach(item => {
+                            meta.appendChild(
+                                createTextElement('span', '', item)
+                            );
+                        });
+
+                        const description =
+                            createTextElement(
+                                'p',
+                                'report-description',
+                                report.description || ''
+                            );
+
+                        const imagesButton = createTextElement(
+                            'button',
+                            'btn btn-outline',
+                            'View / Add Photos'
+                        );
+                        imagesButton.type = 'button';
+                        imagesButton.dataset.reportImagesId = report.id;
+                        imagesButton.setAttribute('aria-expanded', 'false');
+                        const imagesPanel = document.createElement('div');
+                        imagesPanel.className =
+                            'status-history private-report-images hidden';
+                        imagesPanel.setAttribute('aria-live', 'polite');
+
+                        const historyButton =
+                            createTextElement(
+                                'button',
+                                'btn btn-outline',
+                                'View Status History'
+                            );
+                        historyButton.type = 'button';
+                        historyButton.dataset.reportHistoryId = report.id;
+                        historyButton.setAttribute('aria-expanded', 'false');
+
+                        const historyTimeline =
+                            document.createElement('div');
+                        historyTimeline.className = 'status-history hidden';
+                        historyTimeline.setAttribute('aria-live', 'polite');
+
+                        const assignmentHistoryButton =
+                            createTextElement(
+                                'button',
+                                'btn btn-outline',
+                                'View Assignment History'
+                            );
+                        assignmentHistoryButton.type = 'button';
+                        assignmentHistoryButton.dataset.assignmentHistoryId =
+                            report.id;
+                        assignmentHistoryButton.setAttribute(
+                            'aria-expanded',
+                            'false'
+                        );
+
+                        const assignmentHistoryTimeline =
+                            document.createElement('div');
+                        assignmentHistoryTimeline.className =
+                            'status-history assignment-history hidden';
+                        assignmentHistoryTimeline.setAttribute(
+                            'aria-live',
+                            'polite'
+                        );
+
+                        card.appendChild(heading);
+                        card.appendChild(tracking);
+                        card.appendChild(status);
+                        card.appendChild(meta);
+                        card.appendChild(description);
+                        card.appendChild(imagesButton);
+                        card.appendChild(imagesPanel);
+                        card.appendChild(historyButton);
+                        card.appendChild(historyTimeline);
+                        card.appendChild(assignmentHistoryButton);
+                        card.appendChild(assignmentHistoryTimeline);
+
+                        reportsList.appendChild(card);
+                    });
+
+                } catch (err) {
+                    console.error('My reports loading error:', err);
+
+                    reportsList.replaceChildren();
+
+                    showNotice(
+                        reportsAlert,
+                        err.message || 'Unable to retrieve your reports.',
+                        'error'
+                    );
+                }
+            }
+
+            // 5. GPS location capture.
+            imageInputElement.addEventListener('change', updateImagePreview);
+
+            document.getElementById('btn-get-location')
+                .addEventListener('click', () => {
+
+                    const gpsStatus =
+                        document.getElementById('gps-status');
+
+                    if (!navigator.geolocation) {
+                        gpsStatus.textContent =
+                            'Geolocation is not supported by this browser. Enter coordinates manually.';
+                        return;
+                    }
+
+                    gpsStatus.textContent = 'Retrieving GPS coordinates...';
+
+                    navigator.geolocation.getCurrentPosition(
+                        position => {
+                            document.getElementById('report-latitude').value =
+                                position.coords.latitude;
+
+                            document.getElementById('report-longitude').value =
+                                position.coords.longitude;
+
+                            gpsStatus.textContent =
+                                'GPS coordinates captured successfully. Please confirm they identify the issue location.';
+                        },
+                        error => {
+                            console.error('GPS error:', error);
+
+                            const messages = {
+                                1: 'Location permission was denied. Enter coordinates manually.',
+                                2: 'Your location could not be determined. Enter coordinates manually.',
+                                3: 'GPS request timed out. Try again or enter coordinates manually.'
+                            };
+
+                            gpsStatus.textContent =
+                                messages[error.code] ||
+                                'Unable to retrieve GPS location. Enter coordinates manually.';
+                        },
+                        {
+                            enableHighAccuracy: true,
+                            timeout: 15000,
+                            maximumAge: 0
+                        }
+                    );
+                });
+
+            // 6. Submit a new report.
+            document.getElementById('report-form')
+                .addEventListener('submit', async event => {
+
+                    event.preventDefault();
+                    hideNotice(formAlert);
+
+                    const submitButton =
+                        document.getElementById('btn-submit-report');
+
+                    if (!categoriesLoaded) {
+                        showNotice(
+                            formAlert,
+                            'Report categories are not available. Please retry loading the page.',
+                            'error'
+                        );
+                        return;
+                    }
+
+                    const categoryId =
+                        document.getElementById('report-category').value;
+
+                    const title =
+                        document.getElementById('report-title').value.trim();
+
+                    const description =
+                        document.getElementById('report-description').value.trim();
+
+                    const block =
+                        document.getElementById('report-block').value;
+
+                    const locationDescription =
+                        document.getElementById('location-description').value.trim();
+
+                    const latitudeInput =
+                        document.getElementById('report-latitude').value.trim();
+
+                    const longitudeInput =
+                        document.getElementById('report-longitude').value.trim();
+
+                    const latitude = Number(latitudeInput);
+                    const longitude = Number(longitudeInput);
+                    const selectedImages =
+                        Array.from(imageInputElement.files || []);
+                    const imageValidationMessage =
+                        validateImageFiles(selectedImages);
+
+                    if (imageValidationMessage) {
+                        showNotice(formAlert, imageValidationMessage, 'error');
+                        return;
+                    }
+
+                    if (!categoryId || !title || !description || !block) {
+                        showNotice(
+                            formAlert,
+                            'Please complete all required fields.',
+                            'error'
+                        );
+                        return;
+                    }
+
+                    if (title.length > 200) {
+                        showNotice(
+                            formAlert,
+                            'The report title must not exceed 200 characters.',
+                            'error'
+                        );
+                        return;
+                    }
+
+                    if (!latitudeInput || !longitudeInput ||
+                        !Number.isFinite(latitude) ||
+                        !Number.isFinite(longitude) ||
+                        latitude < -90 || latitude > 90 ||
+                        longitude < -180 || longitude > 180) {
+
+                        showNotice(
+                            formAlert,
+                            'Please provide valid latitude and longitude coordinates.',
+                            'error'
+                        );
+                        return;
+                    }
+
+                    const reportPayload = {
+                        category_id: categoryId,
+                        title,
+                        description,
+                        latitude,
+                        longitude,
+                        location_description: locationDescription,
+                        block
+                    };
+
+                    submitButton.disabled = true;
+                    submitButton.textContent = 'Submitting...';
+
+                    try {
+                        const response =
+                            await window.API.post(
+                                '/reports',
+                                reportPayload
+                            );
+
+                        if (!response.success || !response.data?.report) {
+                            throw new Error(
+                                response.message || 'Report submission failed.'
+                            );
+                        }
+
+                        const report = response.data.report;
+                        const imageUploadResult = selectedImages.length > 0
+                            ? await uploadReportImages(report.id, selectedImages)
+                            : { uploadedCount: 0, error: null };
+
+                        document.getElementById('report-form').reset();
+                        updateImagePreview();
+
+                        const trackingCode =
+                            report.tracking_code || 'not available';
+                        if (imageUploadResult.error) {
+                            showNotice(
+                                formAlert,
+                                `Report ${trackingCode} was submitted, but only ${imageUploadResult.uploadedCount} of ${selectedImages.length} photos uploaded. Use “View / Add Photos” in My Reports to retry.`,
+                                'warning'
+                            );
+                        } else {
+                            showNotice(
+                                formAlert,
+                                `Report submitted successfully! Your tracking code is ${trackingCode}.`,
+                                'success'
+                            );
+                        }
+
+                        // Refresh the citizen's block default.
+                        const profileBlock =
+                            document.getElementById('profile-block').textContent;
+
+                        const match = profileBlock.match(/^Block\s+([A-M])$/i);
+
+                        if (match) {
+                            document.getElementById('report-block').value =
+                                `Block ${match[1].toUpperCase()}`;
+                        }
+
+                        document.getElementById('gps-status').textContent =
+                            'Capture the issue location using GPS or enter coordinates manually.';
+
+                        await loadMyReports();
+
+                    } catch (err) {
+                        console.error('Report submission error:', err);
+
+                        showNotice(
+                            formAlert,
+                            err.message || 'Unable to submit your report. Please try again.',
+                            'error'
+                        );
+
+                    } finally {
+                        submitButton.disabled = false;
+                        submitButton.textContent = 'Submit Report';
+                    }
+                });
+
+            // 7. Navigation between report form and report list.
+            reportsListElement.addEventListener('click', event => {
+                const button =
+                    event.target.closest('button[data-report-history-id]');
+                if (!button || !reportsListElement.contains(button)) return;
+
+                const timeline =
+                    button.closest('.report-card')
+                        ?.querySelector('.status-history');
+                if (!timeline) return;
+
+                const expanded =
+                    button.getAttribute('aria-expanded') === 'true';
+                button.setAttribute('aria-expanded', String(!expanded));
+                timeline.classList.toggle('hidden', expanded);
+
+                if (expanded) {
+                    button.textContent = 'View Status History';
+                    return;
+                }
+
+                if (
+                    button.dataset.historyLoaded === 'true' ||
+                    button.dataset.historyLoading === 'true'
+                ) {
+                    button.textContent =
+                        button.dataset.historyLoading === 'true'
+                            ? 'Loading Status History...'
+                            : 'Hide Status History';
+                    return;
+                }
+
+                loadReportStatusHistory(
+                    button.dataset.reportHistoryId,
+                    timeline,
+                    button
+                );
             });
+
+            reportsListElement.addEventListener('click', event => {
+                const button =
+                    event.target.closest('button[data-assignment-history-id]');
+                if (!button || !reportsListElement.contains(button)) return;
+
+                const timeline =
+                    button.closest('.report-card')
+                        ?.querySelector('.assignment-history');
+                if (!timeline) return;
+
+                const expanded =
+                    button.getAttribute('aria-expanded') === 'true';
+                button.setAttribute('aria-expanded', String(!expanded));
+                timeline.classList.toggle('hidden', expanded);
+
+                if (expanded) {
+                    button.textContent = 'View Assignment History';
+                    return;
+                }
+
+                if (
+                    button.dataset.historyLoaded === 'true' ||
+                    button.dataset.historyLoading === 'true'
+                ) {
+                    button.textContent =
+                        button.dataset.historyLoading === 'true'
+                            ? 'Loading Assignment History...'
+                            : 'Hide Assignment History';
+                    return;
+                }
+
+                loadReportAssignmentHistory(
+                    button.dataset.assignmentHistoryId,
+                    timeline,
+                    button
+                );
+            });
+
+            document.getElementById('btn-show-form')
+                .addEventListener('click', showForm);
+
+            document.getElementById('btn-show-reports')
+                .addEventListener('click', showReports);
+
+            document.getElementById('btn-show-map')
+                .addEventListener('click', showCommunityMap);
+
+            document.getElementById('btn-show-safety')
+                .addEventListener('click', showSafetyModule);
+
+            document.getElementById('btn-refresh-map')
+                .addEventListener('click', loadCitizenReportMap);
+
+            document.getElementById('btn-refresh-safety-map')
+                .addEventListener('click', loadSafetyModule);
+
+            document.getElementById('btn-refresh-incidents')
+                .addEventListener('click', loadMyIncidents);
+
+            document.getElementById('btn-incident-gps')
+                .addEventListener('click', () => {
+                    const status = document.getElementById(
+                        'incident-gps-status'
+                    );
+                    if (!navigator.geolocation) {
+                        status.textContent =
+                            'Geolocation is unavailable. Enter the incident coordinates manually.';
+                        return;
+                    }
+                    status.textContent = 'Retrieving GPS coordinates...';
+                    navigator.geolocation.getCurrentPosition(
+                        position => {
+                            document.getElementById('incident-latitude').value =
+                                position.coords.latitude;
+                            document.getElementById('incident-longitude').value =
+                                position.coords.longitude;
+                            status.textContent =
+                                'Coordinates captured. Confirm they identify the incident location.';
+                        },
+                        error => {
+                            console.error('Incident GPS error:', error);
+                            status.textContent =
+                                'Unable to retrieve GPS coordinates. Enter them manually.';
+                        },
+                        {
+                            enableHighAccuracy: true,
+                            timeout: 15000,
+                            maximumAge: 0
+                        }
+                    );
+                });
+
+            document.getElementById('incident-form')
+                .addEventListener('submit', async event => {
+                    event.preventDefault();
+                    const alert = document.getElementById('incident-alert');
+                    hideNotice(alert);
+                    const submitButton = document.getElementById(
+                        'btn-submit-incident'
+                    );
+                    const payload = {
+                        incident_type:
+                            document.getElementById('incident-type').value,
+                        severity:
+                            document.getElementById('incident-severity').value,
+                        title:
+                            document.getElementById('incident-title').value.trim(),
+                        description:
+                            document.getElementById('incident-description').value.trim(),
+                        block:
+                            document.getElementById('incident-block').value,
+                        location_description:
+                            document.getElementById('incident-location-description').value.trim(),
+                        latitude:
+                            document.getElementById('incident-latitude').value,
+                        longitude:
+                            document.getElementById('incident-longitude').value
+                    };
+
+                    submitButton.disabled = true;
+                    submitButton.textContent = 'Submitting incident...';
+                    try {
+                        const response = await window.API.post(
+                            '/incidents',
+                            payload
+                        );
+                        const incident = response.data?.incident;
+                        if (!response.success || !incident) {
+                            throw new Error('Incident submission did not complete.');
+                        }
+                        document.getElementById('incident-form').reset();
+                        document.getElementById('incident-gps-status')
+                            .textContent =
+                            'GPS is requested only when you press the button.';
+                        showNotice(
+                            alert,
+                            `Safety report ${incident.tracking_code || ''} submitted. For active emergencies, call 999.`,
+                            'success'
+                        );
+                        await loadMyIncidents();
+                    } catch (error) {
+                        console.error('Incident submission error:', error);
+                        showNotice(
+                            alert,
+                            error.message || 'Unable to submit the safety report.',
+                            'error'
+                        );
+                    } finally {
+                        submitButton.disabled = false;
+                        submitButton.textContent = 'Submit Safety Incident';
+                    }
+                });
+
+            document.getElementById('btn-refresh-reports')
+                .addEventListener('click', loadMyReports);
+
+            reportsListElement.addEventListener('click', event => {
+                const button =
+                    event.target.closest('button[data-report-images-id]');
+                if (!button || !reportsListElement.contains(button)) return;
+
+                const panel =
+                    button.closest('.report-card')
+                        ?.querySelector('.private-report-images');
+                if (!panel) return;
+
+                const expanded =
+                    button.getAttribute('aria-expanded') === 'true';
+                button.setAttribute('aria-expanded', String(!expanded));
+                panel.classList.toggle('hidden', expanded);
+                button.textContent = expanded
+                    ? 'View / Add Photos'
+                    : 'Hide Photos';
+
+                if (!expanded) {
+                    renderPrivateReportImages(
+                        panel,
+                        button.dataset.reportImagesId
+                    );
+                }
+            });
+
+            // 8. Handle Supabase logout.
+            document.getElementById('btn-logout')
+                .addEventListener('click', async () => {
+                    try {
+                        await window.API.signOut();
+                    } catch (err) {
+                        console.error('Logout error:', err);
+                    } finally {
+                        window.location.href = '../index.html';
+                    }
+                });
+
+            // Initialize dashboard.
+            await loadCategories();
         });
     </script>
 </body>

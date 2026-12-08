@@ -57,11 +57,7 @@
         }
 
         async function getSupabaseClient() {
-            const cfg = await window.API.getConfig();
-            if (window.supabase && cfg?.url && cfg?.publishableKey) {
-                return window.supabase.createClient(cfg.url, cfg.publishableKey);
-            }
-            return null;
+            return await window.API.getSupabaseClient();
         }
 
         loginForm.addEventListener('submit', async (e) => {
@@ -90,12 +86,20 @@
                     throw new Error('Authentication succeeded but no active session token was returned. If email confirmation is enabled, please verify your email first.');
                 }
 
-                const accessToken = data.session.access_token;
 
-                // Store verified token in client session
-                window.API.setToken(accessToken);
+                // Recover registration details from the authenticated Supabase user.
+                const metadata = data.user?.user_metadata || {};
 
-                // Fetch verified user profile and role from backend Express
+                // Synchronise the profile with PostgreSQL before routing the user.
+                // The backend derives the user ID from the verified JWT and controls roles.
+                await window.API.auth.syncProfile({
+                    full_name: metadata.full_name,
+                    phone_number: metadata.phone_number,
+                    residential_block: metadata.residential_block,
+                    house_road_info: metadata.house_road_info
+                });
+
+                // Fetch the database-backed profile and role from Express.
                 const profileRes = await window.API.auth.getProfile();
                 const role = profileRes.data?.user?.role || 'CITIZEN';
 

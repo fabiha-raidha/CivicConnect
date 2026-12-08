@@ -4,12 +4,22 @@
 
 ## Migration source ownership
 
-`database/migrations/001_initial_schema.sql` through `003_seed_data.sql`, run
-through `backend/src/scripts/migrate.js`, are the authoritative migration
-history. `database/schema.sql` is a consolidated reference snapshot, not an
-installation script. `database/seed.sql` is a separate seed file and is
-not consumed by the migration runner. Do not mix these files as an alternate
-migration sequence.
+Numbered SQL files in `database/migrations/`, run through
+`backend/src/scripts/migrate.js`, are the authoritative migration history.
+The current sequence runs from `001_initial_schema.sql` through
+`009_nullable_assignment_actor.sql`. `database/schema.sql` is a
+consolidated reference snapshot, not an installation script.
+`database/seed.sql` is a separate seed file and is not consumed by the
+migration runner. Do not mix these files as an alternate migration sequence.
+
+The baseline example below records only migrations 001–003 for a legacy
+database that has been manually verified to match those migrations. It does
+not imply that migrations 004–009 are already applied.
+
+Migration 009 makes `assignments.assigned_by_user_id` nullable. A `NULL` actor
+denotes system-generated automatic routing; a non-null actor identifies the
+authenticated user who initiated the assignment. The report submitter remains
+available through `reports.user_id`.
 
 The runner's advisory lock and simulated tests do not replace a database
 backup, review, or authorized operator approval. Do not connect to a live

@@ -1,0 +1,168 @@
+﻿diff --git a/backend/src/config/db.js b/backend/src/config/db.js
+index 891112b..ab9b8d9 100644
+--- a/backend/src/config/db.js
++++ b/backend/src/config/db.js
+@@ -10,6 +10,16 @@ const config = require('./env');
+ 
+ let pool = null;
+ let isDirectDbConnected = false;
++const isTestMode = config.nodeEnv === 'test';
++
++const SSL_CONNECTION_PARAMETERS = new Set([
++  'ssl',
++  'sslcert',
++  'sslkey',
++  'sslmode',
++  'sslrootcert',
++  'uselibpqcompat'
++]);
+ 
+ // In-Memory Test/Development Store (active when DATABASE_URL is not yet configured)
+ const inMemoryStore = {
+@@ -29,6 +39,26 @@ const inMemoryStore = {
+   reports: new Map()
+ };
+ 
++function normalizeCaCertificate(certificate) {
++  return certificate
++    .replace(/\\r\\n/g, '\n')
++    .replace(/\\n/g, '\n')
++    .replace(/\r\n?/g, '\n')
++    .trim();
++}
++
++function stripSslConnectionParameters(connectionString) {
++  const parsedUrl = new URL(connectionString);
++
++  for (const parameter of Array.from(parsedUrl.searchParams.keys())) {
++    if (SSL_CONNECTION_PARAMETERS.has(parameter.toLowerCase())) {
++      parsedUrl.searchParams.delete(parameter);
++    }
++  }
++
++  return parsedUrl.toString();
++}
++
+ /**
+  * Build SSL configuration for PostgreSQL connection
+  * Supports Supabase Root CA certificate and strict hostname validation.
+@@ -48,10 +78,10 @@ function buildSslConfig() {
+   let caCert = null;
+ 
+   if (config.database.sslCaCert) {
+-    caCert = config.database.sslCaCert;
++    caCert = normalizeCaCertificate(config.database.sslCaCert);
+   } else if (config.database.sslCaPath && fs.existsSync(config.database.sslCaPath)) {
+     try {
+-      caCert = fs.readFileSync(config.database.sslCaPath, 'utf8');
++      caCert = normalizeCaCertificate(fs.readFileSync(config.database.sslCaPath, 'utf8'));
+     } catch (err) {
+       console.error('[DB SSL Warning]: Failed to read CA certificate from path:', err.message);
+     }
+@@ -66,10 +96,11 @@ function buildSslConfig() {
+     };
+   }
+ 
+-  // 2. Production Mode: Require valid TLS certificate
++    // 2. Production Mode: Always require valid TLS certificate verification.
++  // Environment variables must never disable certificate verification in production.
+   if (config.isProduction) {
+     return {
+-      rejectUnauthorized: config.database.sslRejectUnauthorized
++      rejectUnauthorized: true
+     };
+   }
+ 
+@@ -89,12 +120,13 @@ function buildSslConfig() {
+   };
+ }
+ 
+-if (config.database.url) {
++if (config.database.url && !isTestMode) {
+   try {
+     const sslConfig = buildSslConfig();
+ 
+     pool = new Pool({
+-      connectionString: config.database.url,
++      // pg-connection-string SSL parameters replace the explicit SSL object.
++      connectionString: stripSslConnectionParameters(config.database.url),
+       ssl: sslConfig,
+       max: 10,
+       idleTimeoutMillis: 30000,
+@@ -132,7 +164,15 @@ async function query(text, params = []) {
+     }
+   }
+ 
+-  // Fallback In-Memory Executor for Testing / Local Preview before DB credentials
++  // Production must never silently use temporary in-memory storage.
++  if (config.isProduction) {
++    const error = new Error('Database is not configured or unavailable.');
++    error.statusCode = 503;
++    error.code = 'DATABASE_UNAVAILABLE';
++    throw error;
++  }
++
++  // Development / isolated testing fallback only.
+   return executeInMemoryQuery(text, params);
+ }
+ 
+@@ -187,7 +227,7 @@ function executeInMemoryQuery(text, params) {
+         residential_block: userObj.residential_block,
+         house_road_info: userObj.house_road_info,
+         is_verified: userObj.is_verified,
+-        role_name: roleObj ? roleObj.name : 'CITIZEN',
++        role: roleObj ? roleObj.name : 'CITIZEN',
+         authority_id: authObj ? authObj.id : null,
+         authority_code: authObj ? authObj.code : null,
+         authority_name: authObj ? authObj.name : null
+@@ -253,6 +293,15 @@ function executeInMemoryQuery(text, params) {
+   // 6. User Roles Insert / Assignment with Database Trigger Validation
+   if (normalized.startsWith('INSERT INTO USER_ROLES')) {
+     const userId = params[0];
++    
++    // Respect the NOT EXISTS condition used by profile synchronisation.
++    // An existing administrative role must never be replaced by CITIZEN.
++    if (
++      normalized.includes('NOT EXISTS') &&
++      inMemoryStore.userRoles.has(userId)
++    ) {
++      return { rowCount: 0, rows: [] };
++    }
+     let roleId = params[1];
+     let authorityId = params[2] || null;
+ 
+@@ -315,6 +364,24 @@ function executeInMemoryQuery(text, params) {
+   return { rowCount: 0, rows: [] };
+ }
+ 
++/**
++ * Verify that PostgreSQL is actually reachable.
++ * Pool initialization alone does not establish a database connection.
++ */
++async function checkConnection() {
++  if (!pool || !isDirectDbConnected) {
++    return false;
++  }
++
++  try {
++    await pool.query('SELECT 1');
++    return true;
++  } catch (err) {
++    console.error('[DB Health Check Failed]:', err.message);
++    return false;
++  }
++}
++
+ /**
+  * Close PostgreSQL connection pool
+  */
+@@ -328,7 +395,8 @@ async function closePool() {
+ module.exports = {
+   query,
+   closePool,
+-  isConfigured: () => Boolean(config.database.url),
++  checkConnection,
++  isConfigured: () => Boolean(config.database.url) && !isTestMode,
+   buildSslConfig,
+   _inMemoryStore: inMemoryStore
+ };

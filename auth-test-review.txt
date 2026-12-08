@@ -1,0 +1,210 @@
+﻿diff --git a/backend/tests/auth.test.js b/backend/tests/auth.test.js
+index 08b2eaa..1972c36 100644
+--- a/backend/tests/auth.test.js
++++ b/backend/tests/auth.test.js
+@@ -1,5 +1,6 @@
+ const request = require('supertest');
+ const express = require('express');
++const pg = require('pg');
+ const app = require('../app');
+ const db = require('../src/config/db');
+ const config = require('../src/config/env');
+@@ -57,6 +58,64 @@ async function runTests() {
+     'A successful jose import is cached'
+   );
+ 
++  console.log('--- Group 0: PostgreSQL TLS Configuration ---');
++  const dbModulePath = require.resolve('../src/config/db');
++  const originalDbModule = require.cache[dbModulePath];
++  const originalPool = pg.Pool;
++  const originalDatabase = { ...config.database };
++  const originalNodeEnv = config.nodeEnv;
++  const originalIsProduction = config.isProduction;
++  let capturedPoolOptions;
++
++  class CapturingPool {
++    constructor(options) {
++      capturedPoolOptions = options;
++    }
++
++    on() {}
++  }
++
++  try {
++    pg.Pool = CapturingPool;
++    config.nodeEnv = 'production';
++    config.isProduction = true;
++    Object.assign(config.database, {
++      url: 'postgresql://fixture:placeholder@db.example.invalid:5432/civicconnect?sslmode=require&sslrootcert=%2Fnot-read-by-pg&application_name=civicconnect',
++      sslCaCert: '-----BEGIN CERTIFICATE-----\\nRkFLRQ==\\n-----END CERTIFICATE-----',
++      sslCaPath: null
++    });
++
++    delete require.cache[dbModulePath];
++    require('../src/config/db');
++
++    const ConnectionParameters = require('pg/lib/connection-parameters');
++    const effectiveConnectionParameters = new ConnectionParameters(capturedPoolOptions);
++    const connectionParameters = new URL(capturedPoolOptions.connectionString).searchParams;
++    assert(
++      connectionParameters.get('application_name') === 'civicconnect' &&
++      !connectionParameters.has('sslmode') &&
++      !connectionParameters.has('sslrootcert'),
++      'SSL URL parameters cannot replace the explicit application SSL configuration'
++    );
++    assert(
++      capturedPoolOptions.ssl.ca === '-----BEGIN CERTIFICATE-----\nRkFLRQ==\n-----END CERTIFICATE-----' &&
++      capturedPoolOptions.ssl.rejectUnauthorized === true &&
++      !capturedPoolOptions.ssl.checkServerIdentity &&
++      effectiveConnectionParameters.ssl.ca === capturedPoolOptions.ssl.ca &&
++      effectiveConnectionParameters.ssl.rejectUnauthorized === true,
++      'PEM escaped newlines normalize while strict CA and hostname verification remain enabled'
++    );
++  } finally {
++    delete require.cache[dbModulePath];
++    if (originalDbModule) {
++      require.cache[dbModulePath] = originalDbModule;
++    }
++    pg.Pool = originalPool;
++    Object.assign(config.database, originalDatabase);
++    config.nodeEnv = originalNodeEnv;
++    config.isProduction = originalIsProduction;
++  }
++
+   // Public routes must work before the ESM-only jose package is needed.
+   console.log('--- Group 1: Public Endpoints ---');
+   const healthResponse = await request(app).get('/api/health');
+@@ -93,21 +152,25 @@ async function runTests() {
+   sub,
+   email,
+   expiresIn = '1h',
+-  issuer = config.supabase.issuer
++  issuer = config.supabase.issuer,
++  audience = 'authenticated'
+ }) {
+   const signer = new jose.SignJWT({ email })
+     .setProtectedHeader({ alg: 'RS256', kid: 'civic-test-key-2026' })
+     .setSubject(sub)
+     .setIssuedAt()
+     .setExpirationTime(expiresIn);
+-
++  
+   if (issuer) {
+-    signer.setIssuer(issuer);
+-  }
++  signer.setIssuer(issuer);
++}
+ 
+-  return await signer.sign(keyPair.privateKey);
++  if (audience !== null) {
++  signer.setAudience(audience);
+ }
+ 
++return await signer.sign(keyPair.privateKey);
++}
+   // --------------------------------------------------------------------------
+   // TEST 1: Unauthenticated request to protected endpoint returns 401
+   // --------------------------------------------------------------------------
+@@ -128,6 +191,40 @@ async function runTests() {
+     'Malformed Bearer token returns a generic 401 without verifier details'
+   );
+ 
++  // Reject a correctly signed token with the wrong audience.
++const wrongAudienceToken = await createSignedToken({
++  sub: 'usr-wrong-audience-001',
++  email: 'wrong-audience@example.com',
++  audience: 'some-other-service'
++});
++
++const wrongAudienceResponse = await request(app)
++  .get('/api/auth/me')
++  .set('Authorization', `Bearer ${wrongAudienceToken}`);
++
++assert(
++  wrongAudienceResponse.status === 401 &&
++  wrongAudienceResponse.body.error?.code === 'INVALID_TOKEN',
++  'JWT with an incorrect audience is rejected'
++);
++
++// Reject a correctly signed token without an audience claim.
++const missingAudienceToken = await createSignedToken({
++  sub: 'usr-missing-audience-001',
++  email: 'missing-audience@example.com',
++  audience: null
++});
++
++const missingAudienceResponse = await request(app)
++  .get('/api/auth/me')
++  .set('Authorization', `Bearer ${missingAudienceToken}`);
++
++assert(
++  missingAudienceResponse.status === 401 &&
++  missingAudienceResponse.body.error?.code === 'INVALID_TOKEN',
++  'JWT without an audience claim is rejected'
++);
++
+   // --------------------------------------------------------------------------
+   // TEST 3: Expired JWT returns 401
+   // --------------------------------------------------------------------------
+@@ -305,6 +402,28 @@ async function runTests() {
+     authority_id: '10000000-0000-0000-0000-000000000001' // BWA
+   });
+ 
++    // Regression: profile sync must preserve an existing BWA administrator role.
++  const res8sync = await request(app)
++    .post('/api/auth/sync')
++    .set('Authorization', `Bearer ${bwaToken}`)
++    .send({
++      full_name: 'BWA Moderator 1 Updated',
++      residential_block: 'Block B'
++    });
++
++  assert(
++    res8sync.status === 200 &&
++    res8sync.body.data?.user?.role === 'BWA_ADMIN' &&
++    res8sync.body.data?.user?.authority?.code === 'BWA',
++    'BWA profile sync preserves BWA_ADMIN role and BWA authority'
++  );
++
++  assert(
++    db._inMemoryStore.userRoles.get(bwaOfficerId)?.role_id === '00000000-0000-0000-0000-000000000002' &&
++    db._inMemoryStore.userRoles.get(bwaOfficerId)?.authority_id === '10000000-0000-0000-0000-000000000001',
++    'BWA profile sync does not overwrite the existing database role assignment'
++  );
++
+   const res8a = await request(app)
+     .get('/api/auth/test/bwa-only')
+     .set('Authorization', `Bearer ${bwaToken}`);
+@@ -336,6 +455,27 @@ async function runTests() {
+     authority_id: '10000000-0000-0000-0000-000000000002' // DNCC
+   });
+ 
++    // Regression: profile sync must preserve an existing DNCC officer role.
++  const res9sync = await request(app)
++    .post('/api/auth/sync')
++    .set('Authorization', `Bearer ${dnccToken}`)
++    .send({
++      full_name: 'Engr. Kamal (DNCC) Updated'
++    });
++
++  assert(
++    res9sync.status === 200 &&
++    res9sync.body.data?.user?.role === 'DNCC_OFFICER' &&
++    res9sync.body.data?.user?.authority?.code === 'DNCC',
++    'DNCC profile sync preserves DNCC_OFFICER role and DNCC authority'
++  );
++
++  assert(
++    db._inMemoryStore.userRoles.get(dnccOfficerId)?.role_id === '00000000-0000-0000-0000-000000000003' &&
++    db._inMemoryStore.userRoles.get(dnccOfficerId)?.authority_id === '10000000-0000-0000-0000-000000000002',
++    'DNCC profile sync does not overwrite the existing database role assignment'
++  );
++
+   const res9a = await request(app)
+     .get('/api/auth/test/dncc-only')
+     .set('Authorization', `Bearer ${dnccToken}`);
+@@ -633,3 +773,4 @@ runTests().catch((err) => {
+   console.error('\n[FATAL TEST RUN ERROR]:', err);
+   process.exit(1);
+ });
++

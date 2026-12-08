@@ -25,4 +25,5 @@ Thumbs.db
 coverage/
 dist/
 
+# Supabase
 supabase-prod-ca.crt

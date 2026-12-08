@@ -93,11 +93,7 @@
         }
 
         async function getSupabaseClient() {
-            const cfg = await window.API.getConfig();
-            if (window.supabase && cfg?.url && cfg?.publishableKey) {
-                return window.supabase.createClient(cfg.url, cfg.publishableKey);
-            }
-            return null;
+            return await window.API.getSupabaseClient();
         }
 
         regForm.addEventListener('submit', async (e) => {
@@ -127,7 +123,12 @@
                     email,
                     password,
                     options: {
-                        data: { full_name: fullname }
+                        data: {
+                            full_name: fullname,
+                            phone_number: phone,
+                            residential_block: block,
+                            house_road_info: road
+                        }
                     }
                 });
 
@@ -143,8 +144,6 @@
                     }
 
                     // If session is returned immediately (confirmations disabled for dev)
-                    const token = data.session.access_token;
-                    window.API.setToken(token);
 
                     // Sync profile with Express backend (enforces CITIZEN role, records block)
                     await window.API.auth.syncProfile({
