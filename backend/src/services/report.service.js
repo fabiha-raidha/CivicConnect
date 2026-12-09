@@ -88,6 +88,33 @@ class ReportService {
     return result.rows;
   }
 
+  static async findNearbyDuplicates(
+    { categoryId, latitude, longitude },
+    client = db
+  ) {
+    const result = await client.query(`
+      SELECT
+        r.id,
+        r.tracking_code,
+        r.title,
+        r.latitude,
+        r.longitude,
+        r.block,
+        r.status,
+        r.created_at
+      FROM reports r
+      WHERE r.category_id = $1
+        AND r.deleted_at IS NULL
+        AND r.status NOT IN ('Rejected', 'Closed', 'Resolved')
+        AND ABS(r.latitude - $2) <= 0.0015
+        AND ABS(r.longitude - $3) <= 0.0015
+      ORDER BY r.created_at DESC, r.id DESC
+      LIMIT 3;
+    `, [categoryId, latitude, longitude]);
+
+    return result.rows;
+  }
+
   /**
    * Create a report, initial status-history entry and audit record
    * within one atomic transaction.
@@ -129,6 +156,12 @@ class ReportService {
       }
 
       const category = categoryResult.rows[0];
+      const possibleDuplicates = await this.findNearbyDuplicates({
+        categoryId: category.id,
+        latitude,
+        longitude
+      }, client);
+
       if (
         !category.default_authority_id ||
         !category.configured_authority_id
@@ -254,7 +287,8 @@ class ReportService {
       return {
         ...report,
         category_name: category.name,
-        category_code: category.code
+        category_code: category.code,
+        possible_duplicates: possibleDuplicates
       };
     });
   }
@@ -272,6 +306,12 @@ class ReportService {
         r.status,
         r.priority,
         r.created_at,
+        COALESCE(upv.upvote_count, 0)::int AS upvote_count,
+        ROUND(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - r.created_at)) / 3600.0, 1) AS hours_open,
+        (
+          r.status NOT IN ('Resolved', 'Closed', 'Rejected')
+          AND r.created_at <= CURRENT_TIMESTAMP - INTERVAL '48 hours'
+        ) AS sla_overdue,
         c.name AS category_name,
         c.code AS category_code,
         assignment.id AS assignment_id,
@@ -285,6 +325,11 @@ class ReportService {
       FROM reports r
       LEFT JOIN categories c
         ON c.id = r.category_id
+      LEFT JOIN (
+        SELECT report_id, COUNT(*) AS upvote_count
+        FROM report_upvotes
+        GROUP BY report_id
+      ) upv ON upv.report_id = r.id
       LEFT JOIN LATERAL (
         SELECT
           a.id,
@@ -335,6 +380,12 @@ class ReportService {
         r.status,
         r.priority,
         r.created_at,
+        COALESCE(upv.upvote_count, 0)::int AS upvote_count,
+        ROUND(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - r.created_at)) / 3600.0, 1) AS hours_open,
+        (
+          r.status NOT IN ('Resolved', 'Closed', 'Rejected')
+          AND r.created_at <= CURRENT_TIMESTAMP - INTERVAL '48 hours'
+        ) AS sla_overdue,
         c.name AS category_name,
         c.code AS category_code,
         assignment.id AS assignment_id,
@@ -348,6 +399,11 @@ class ReportService {
       FROM reports r
       LEFT JOIN categories c
         ON c.id = r.category_id
+      LEFT JOIN (
+        SELECT report_id, COUNT(*) AS upvote_count
+        FROM report_upvotes
+        GROUP BY report_id
+      ) upv ON upv.report_id = r.id
       LEFT JOIN LATERAL (
         SELECT
           a.id,
@@ -717,6 +773,44 @@ class ReportService {
     });
   }
 
+  static async resolveBwaReport({
+    reportId,
+    userId,
+    authorityId,
+    resolutionNote,
+    req
+  }) {
+    return this.transitionAssignedReport({
+      reportId,
+      userId,
+      authorityId,
+      allowedStatuses: ['Submitted', 'Verified'],
+      newStatus: 'Resolved',
+      changeReason: resolutionNote,
+      action: 'REPORT_RESOLVED_BY_BWA',
+      details: { resolutionNote },
+      req,
+      beforeUpdate: async (client) => {
+        await client.query(`
+          INSERT INTO comments (
+            report_id,
+            user_id,
+            content,
+            is_official_response,
+            is_internal_note
+          )
+          VALUES ($1, $2, $3, TRUE, FALSE);
+        `, [reportId, userId, resolutionNote]);
+        return {};
+      },
+      notification: {
+        title: 'Report resolved by BWA',
+        message: trackingCode =>
+          `Your report ${trackingCode} has been resolved by BWA.`
+      }
+    });
+  }
+
   static async acceptDnccAssignment({
     reportId,
     userId,
@@ -873,7 +967,7 @@ class ReportService {
     return result.rows;
   }
 
-  static async getCitizenReportMap() {
+  static async getCitizenReportMap(userId = null) {
     const result = await db.query(`
       SELECT
         r.id,
@@ -884,14 +978,171 @@ class ReportService {
         r.status,
         r.category_id,
         c.name AS category_name,
-        r.block
+        r.block,
+        COALESCE(upv.upvote_count, 0)::int AS upvote_count,
+        (
+          $1::uuid IS NOT NULL
+          AND EXISTS (
+            SELECT 1
+            FROM report_upvotes mine
+            WHERE mine.report_id = r.id
+              AND mine.user_id = $1::uuid
+          )
+        ) AS user_upvoted
       FROM reports r
       JOIN categories c
         ON c.id = r.category_id
+      LEFT JOIN (
+        SELECT report_id, COUNT(*) AS upvote_count
+        FROM report_upvotes
+        GROUP BY report_id
+      ) upv ON upv.report_id = r.id
       WHERE r.deleted_at IS NULL
         AND COALESCE(r.is_archived, FALSE) = FALSE
         AND r.status <> 'Rejected'
         AND c.is_active = TRUE
+      ORDER BY r.created_at DESC, r.id DESC;
+    `, [userId]);
+
+    return result.rows
+      .map(report => ({
+        ...report,
+        latitude: Number(report.latitude),
+        longitude: Number(report.longitude)
+      }))
+      .filter(report =>
+        Number.isFinite(report.latitude) &&
+        Number.isFinite(report.longitude) &&
+        report.latitude >= -90 &&
+        report.latitude <= 90 &&
+        report.longitude >= -180 &&
+        report.longitude <= 180
+      );
+  }
+
+  static async toggleReportUpvote({ reportId, userId }) {
+    return db.transaction(async client => {
+      const reportResult = await client.query(`
+        SELECT id, status
+        FROM reports
+        WHERE id = $1
+          AND deleted_at IS NULL
+        FOR UPDATE;
+      `, [reportId]);
+
+      if (reportResult.rowCount === 0) {
+        throw workflowError('Report not found.', 404, 'REPORT_NOT_FOUND');
+      }
+      if (reportResult.rows[0].status === 'Rejected') {
+        throw workflowError(
+          'Rejected reports cannot be upvoted.',
+          409,
+          'REPORT_NOT_UPVOTABLE'
+        );
+      }
+
+      const existingUpvote = await client.query(`
+        SELECT 1
+        FROM report_upvotes
+        WHERE report_id = $1 AND user_id = $2;
+      `, [reportId, userId]);
+
+      const upvoted = existingUpvote.rowCount === 0;
+      if (upvoted) {
+        await client.query(`
+          INSERT INTO report_upvotes (report_id, user_id)
+          VALUES ($1, $2);
+        `, [reportId, userId]);
+      } else {
+        await client.query(`
+          DELETE FROM report_upvotes
+          WHERE report_id = $1 AND user_id = $2;
+        `, [reportId, userId]);
+      }
+
+      const countResult = await client.query(`
+        SELECT COUNT(*)::int AS upvote_count
+        FROM report_upvotes
+        WHERE report_id = $1;
+      `, [reportId]);
+
+      return {
+        report_id: reportId,
+        upvoted,
+        upvote_count: countResult.rows[0].upvote_count
+      };
+    });
+  }
+
+  static async getAuthorityReportMap() {
+    const result = await db.query(`
+      SELECT
+        r.id,
+        r.tracking_code,
+        r.title,
+        r.description,
+        r.latitude,
+        r.longitude,
+        r.status,
+        r.priority,
+        r.block,
+        r.created_at,
+        r.category_id,
+        c.name AS category_name,
+        c.code AS category_code,
+        a.code AS assigned_authority_code,
+        a.name AS assigned_authority_name
+      FROM reports r
+      LEFT JOIN categories c
+        ON c.id = r.category_id
+      LEFT JOIN authorities a
+        ON a.id = r.assigned_authority_id
+      WHERE r.deleted_at IS NULL
+        AND COALESCE(r.is_archived, FALSE) = FALSE
+      ORDER BY r.created_at DESC, r.id DESC;
+    `);
+
+    return result.rows
+      .map(report => ({
+        ...report,
+        latitude: Number(report.latitude),
+        longitude: Number(report.longitude)
+      }))
+      .filter(report =>
+        Number.isFinite(report.latitude) &&
+        Number.isFinite(report.longitude) &&
+        report.latitude >= -90 &&
+        report.latitude <= 90 &&
+        report.longitude >= -180 &&
+        report.longitude <= 180
+      );
+  }
+
+  static async getAuthorityReportMap() {
+    const result = await db.query(`
+      SELECT
+        r.id,
+        r.tracking_code,
+        r.title,
+        r.description,
+        r.latitude,
+        r.longitude,
+        r.status,
+        r.priority,
+        r.block,
+        r.created_at,
+        r.category_id,
+        c.name AS category_name,
+        c.code AS category_code,
+        a.code AS assigned_authority_code,
+        a.name AS assigned_authority_name
+      FROM reports r
+      LEFT JOIN categories c
+        ON c.id = r.category_id
+      LEFT JOIN authorities a
+        ON a.id = r.assigned_authority_id
+      WHERE r.deleted_at IS NULL
+        AND COALESCE(r.is_archived, FALSE) = FALSE
       ORDER BY r.created_at DESC, r.id DESC;
     `);
 

@@ -18,6 +18,16 @@ const SAFETY_READ_ROLES = [
 router.use(authenticate, requireAuth);
 
 router.get(
+  '/sos/active',
+  requireRole(SAFETY_READ_ROLES),
+  SafetyController.getActiveSos
+);
+router.post(
+  '/sos',
+  requireRole(['BWA_ADMIN', 'DNCC_OFFICER']),
+  SafetyController.broadcastSos
+);
+router.get(
   '/map',
   requireRole(SAFETY_READ_ROLES),
   SafetyController.getSafetyMap
@@ -26,6 +36,16 @@ router.get(
   '/resources',
   requireRole(SAFETY_READ_ROLES),
   SafetyController.getEmergencyResources
+);
+router.get(
+  '/hydrants',
+  requireRole(SAFETY_READ_ROLES),
+  SafetyController.getHydrants
+);
+router.patch(
+  '/hydrants/:hydrantId/service',
+  requireRole(['DNCC_OFFICER']),
+  SafetyController.updateHydrantServiceDates
 );
 
 module.exports = router;

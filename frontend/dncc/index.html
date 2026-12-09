@@ -16,6 +16,20 @@
         .workflow-notice.info { background: #eff6ff; color: #1e40af; }
         .workflow-notice.success { background: #ecfdf5; color: #065f46; }
         .workflow-notice.error { background: #fef2f2; color: #991b1b; }
+        .sos-live-banner { padding: 18px 20px; margin-bottom: 24px; border: 2px solid #991b1b; border-radius: 12px; background: #b91c1c; color: #fff; box-shadow: 0 8px 20px rgba(127, 29, 29, 0.2); }
+        .sos-live-banner.hidden { display: none !important; }
+        .sos-live-banner h2 { margin: 0 0 10px; color: inherit; }
+        .sos-live-alert { padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, 0.35); }
+        .sos-live-alert p { margin: 4px 0; }
+        .sla-pill { display: inline-block; padding: 4px 10px; border-radius: 20px; background: #f1f5f9; color: #334155; font-size: 12px; font-weight: 700; }
+        .sla-pill.overdue { background: #b91c1c; color: #fff; }
+        .upvote-pill { background: #dcfce7; color: #166534; }
+        .sos-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+        .sos-field { display: flex; flex-direction: column; gap: 7px; }
+        .sos-field.full-width { grid-column: 1 / -1; }
+        .sos-field input, .sos-field select, .sos-field textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; }
+        .sos-field textarea { min-height: 100px; resize: vertical; }
+        .sos-form-actions { grid-column: 1 / -1; }
         .workflow-list { display: grid; gap: 14px; }
         .workflow-report { border: 1px solid #e5e7eb; border-radius: 10px; padding: 18px; }
         .workflow-report h4 { margin: 0 0 8px; }
@@ -24,7 +38,9 @@
         .workflow-description { white-space: pre-wrap; overflow-wrap: anywhere; }
         .workflow-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
         #dncc-report-map { height: 420px; border-radius: 10px; margin-top: 12px; }
-        @media (max-width: 650px) { .workflow-panel { padding: 16px; } #dncc-report-map { height: 320px; } }
+        .map-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0; color: #4b5563; font-size: 13px; }
+        .map-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--marker-color); }
+        @media (max-width: 650px) { .workflow-panel { padding: 16px; } #dncc-report-map { height: 320px; } .sos-form { grid-template-columns: 1fr; } .sos-field.full-width, .sos-form-actions { grid-column: auto; } }
     </style>
 </head>
 <body>
@@ -44,6 +60,7 @@
     </header>
 
     <main class="container section">
+        <section id="sos-live-banner" class="sos-live-banner hidden" role="alert" aria-live="assertive"></section>
         <div class="status-card" style="margin-bottom: 30px;">
             <div class="status-header">
                 <div>
@@ -72,6 +89,62 @@
             </div>
         </div>
 
+        <section class="workflow-panel">
+            <h3>Emergency SOS Broadcast</h3>
+            <p class="muted">Broadcast a critical safety alert to active citizens in a selected block or all blocks.</p>
+            <div id="sos-broadcast-notice" class="workflow-notice hidden" role="status" aria-live="polite"></div>
+            <form id="sos-broadcast-form" class="sos-form">
+                <div class="sos-field full-width">
+                    <label for="sos-title">Title *</label>
+                    <input id="sos-title" name="title" maxlength="200" required>
+                </div>
+                <div class="sos-field">
+                    <label for="sos-hazard-type">Hazard type *</label>
+                    <select id="sos-hazard-type" name="hazard_type" required>
+                        <option value="">Select hazard</option>
+                        <option value="FIRE_EMERGENCY">Fire emergency</option>
+                        <option value="GAS_LEAK">Gas leak</option>
+                        <option value="FLOODING">Flooding</option>
+                        <option value="ELECTRICAL_HAZARD">Electrical hazard</option>
+                    </select>
+                </div>
+                <div class="sos-field">
+                    <label for="sos-block">Block *</label>
+                    <select id="sos-block" name="block" required>
+                        <option value="All Blocks">All Blocks</option>
+                        <option value="Block A">Block A</option>
+                        <option value="Block B">Block B</option>
+                        <option value="Block C">Block C</option>
+                        <option value="Block D">Block D</option>
+                        <option value="Block E">Block E</option>
+                        <option value="Block F">Block F</option>
+                        <option value="Block G">Block G</option>
+                        <option value="Block H">Block H</option>
+                        <option value="Block I">Block I</option>
+                        <option value="Block J">Block J</option>
+                        <option value="Block K">Block K</option>
+                        <option value="Block L">Block L</option>
+                        <option value="Block M">Block M</option>
+                    </select>
+                </div>
+                <div class="sos-field">
+                    <label for="sos-latitude">Latitude *</label>
+                    <input id="sos-latitude" name="latitude" type="number" step="any" min="-90" max="90" value="23.8103" required>
+                </div>
+                <div class="sos-field">
+                    <label for="sos-longitude">Longitude *</label>
+                    <input id="sos-longitude" name="longitude" type="number" step="any" min="-180" max="180" value="90.4255" required>
+                </div>
+                <div class="sos-field full-width">
+                    <label for="sos-description">Description *</label>
+                    <textarea id="sos-description" name="description" maxlength="5000" required></textarea>
+                </div>
+                <div class="sos-form-actions">
+                    <button id="btn-broadcast-sos" type="submit" class="btn btn-danger">Broadcast Emergency SOS</button>
+                </div>
+            </form>
+        </section>
+
         <div class="workflow-panel">
             <div class="workflow-toolbar">
                 <div>
@@ -87,13 +160,18 @@
         </div>
         <div class="workflow-panel">
             <h3>Report locations</h3>
-            <p class="muted">Map markers reflect coordinates from the DNCC report queue.</p>
-            <div id="dncc-map-error" class="workflow-notice error hidden" role="status" aria-live="polite"></div>
-            <div id="dncc-map-empty" class="workflow-notice info" role="status" aria-live="polite">
-                Loading report locations...
+            <p class="muted">All non-deleted reports across Bashundhara R/A and verified water hydrants.</p>
+            <div class="map-legend" aria-label="Report status and hydrant legend">
+                <span style="--marker-color:#f59e0b">Submitted</span>
+                <span style="--marker-color:#3b82f6">Verified</span>
+                <span style="--marker-color:#8b5cf6">Escalated</span>
+                <span style="--marker-color:#0ea5e9">In Progress</span>
+                <span style="--marker-color:#16a34a">Resolved</span>
+                <span style="--marker-color:#64748b">Rejected</span>
+                <span style="--marker-color:#0284c7">Water Hydrant (Hover for Service Dates)</span>
             </div>
-
-            <div id="dncc-report-map" aria-label="Map of reports assigned to DNCC"></div>
+            <div id="dncc-map-error" class="workflow-notice error hidden" role="status" aria-live="polite"></div>
+            <div id="dncc-report-map" aria-label="Map of all Bashundhara reports and verified hydrants"></div>
         </div>
     </main>
 
@@ -105,12 +183,15 @@
             const queueElement = document.getElementById('dncc-report-list');
             const noticeElement = document.getElementById('queue-notice');
             const mapElement = document.getElementById('dncc-report-map');
-            const mapEmptyElement = document.getElementById('dncc-map-empty');
             const mapErrorElement = document.getElementById('dncc-map-error');
-            let map = null;
-            let markerLayer = null;
+            const sosBannerElement = document.getElementById('sos-live-banner');
+            const sosForm = document.getElementById('sos-broadcast-form');
+            const sosNoticeElement = document.getElementById('sos-broadcast-notice');
+            let dnccMap = null;
+            let reportsLayer = null;
+            let hydrantsLayer = null;
+            let sosLayer = null;
             let mapLoadError = null;
-            let queueLoadError = null;
 
             function showNotice(type, message) {
                 noticeElement.className = `workflow-notice ${type}`;
@@ -127,6 +208,13 @@
                 if (className) element.className = className;
                 element.textContent = text;
                 return element;
+            }
+
+            function formatSosTimestamp(value) {
+                const date = new Date(value);
+                return Number.isNaN(date.getTime())
+                    ? 'Time unavailable'
+                    : date.toLocaleString();
             }
 
             function authorityLabel(authority) {
@@ -382,20 +470,19 @@
             }
 
             function renderMapError() {
-                const message = queueLoadError || mapLoadError;
-                if (!message) {
+                if (!mapLoadError) {
                     mapErrorElement.className = 'workflow-notice error hidden';
                     mapErrorElement.textContent = '';
                     return;
                 }
                 mapErrorElement.className = 'workflow-notice error';
-                mapErrorElement.textContent = message;
+                mapErrorElement.textContent = mapLoadError;
             }
 
             function invalidateMapSize() {
-                if (!map) return;
+                if (!dnccMap) return;
                 window.requestAnimationFrame(() => {
-                    if (map) map.invalidateSize();
+                    if (dnccMap) dnccMap.invalidateSize();
                 });
             }
 
@@ -408,15 +495,17 @@
                 }
 
                 try {
-                    map = window.L.map(mapElement).setView([23.8103, 90.4255], 13);
+                    dnccMap = window.L.map(mapElement).setView([23.8103, 90.4255], 13);
                     window.L.tileLayer(
                         'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
                         {
                             maxZoom: 19,
                             attribution: '&copy; OpenStreetMap contributors'
                         }
-                    ).addTo(map);
-                    markerLayer = window.L.layerGroup().addTo(map);
+                    ).addTo(dnccMap);
+                    reportsLayer = window.L.layerGroup().addTo(dnccMap);
+                    hydrantsLayer = window.L.layerGroup().addTo(dnccMap);
+                    sosLayer = window.L.layerGroup().addTo(dnccMap);
 
                     if (window.ResizeObserver) {
                         const mapResizeObserver = new window.ResizeObserver(
@@ -430,98 +519,139 @@
                     invalidateMapSize();
                 } catch (error) {
                     console.error('DNCC map initialization error:', error);
-                    map = null;
-                    markerLayer = null;
+                    dnccMap = null;
+                    reportsLayer = null;
+                    hydrantsLayer = null;
+                    sosLayer = null;
                     mapLoadError = 'The map could not be initialized. The report queue is still available.';
                     mapElement.classList.add('hidden');
                     renderMapError();
                 }
             }
 
-            function getReportCoordinates(report) {
-                const latitudeValue =
-                    report.coordinates?.latitude ?? report.latitude;
-                const longitudeValue =
-                    report.coordinates?.longitude ?? report.longitude;
-                const isNumericValue = value =>
-                    typeof value === 'number' ||
-                    (typeof value === 'string' && value.trim() !== '');
-
-                if (
-                    !isNumericValue(latitudeValue) ||
-                    !isNumericValue(longitudeValue)
-                ) return null;
-
-                const latitude = Number(latitudeValue);
-                const longitude = Number(longitudeValue);
-                if (
-                    !Number.isFinite(latitude) ||
-                    !Number.isFinite(longitude) ||
-                    latitude < -90 || latitude > 90 ||
-                    longitude < -180 || longitude > 180
-                ) return null;
-
-                return [latitude, longitude];
+            async function loadMapLayers() {
+                if (!dnccMap || !reportsLayer || !hydrantsLayer) return;
+                try {
+                    await window.API.mapLayers.renderAllAuthorityReports(
+                        dnccMap,
+                        reportsLayer
+                    );
+                    await window.API.mapLayers.renderHydrants(
+                        dnccMap,
+                        'DNCC_OFFICER',
+                        hydrantsLayer
+                    );
+                    mapLoadError = null;
+                    renderMapError();
+                    invalidateMapSize();
+                } catch (error) {
+                    console.error('DNCC map loading error:', error);
+                    mapLoadError =
+                        error.message || 'Unable to load report and hydrant locations.';
+                    renderMapError();
+                }
             }
 
-            function refreshMap(reports) {
-                if (markerLayer) markerLayer.clearLayers();
-                const validReports = reports
-                    .map(report => ({
-                        report,
-                        coordinates: getReportCoordinates(report)
-                    }))
-                    .filter(item => item.coordinates);
+            async function loadActiveSos() {
+                try {
+                    const response = await window.API.get('/safety/sos/active');
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.alerts)
+                    ) {
+                        throw new Error('Unexpected emergency SOS response.');
+                    }
 
-                if (validReports.length === 0) {
-                    mapEmptyElement.className = 'workflow-notice info';
-                    mapEmptyElement.textContent =
-                        'There are no DNCC reports with valid coordinates to display.';
-                } else {
-                    mapEmptyElement.className = 'workflow-notice info hidden';
-                    mapEmptyElement.textContent = '';
-                }
+                    const alerts = response.data.alerts;
+                    if (sosLayer) sosLayer.clearLayers();
+                    if (alerts.length === 0) {
+                        sosBannerElement.replaceChildren();
+                        sosBannerElement.className = 'sos-live-banner hidden';
+                        return;
+                    }
 
-                if (!map || !markerLayer) {
-                    renderMapError();
-                    return;
-                }
+                    const content = [
+                        textElement('h2', '', 'Emergency SOS Alerts')
+                    ];
+                    alerts.forEach(alert => {
+                        const item = document.createElement('article');
+                        item.className = 'sos-live-alert';
+                        item.appendChild(textElement(
+                            'strong',
+                            '',
+                            alert.title || 'Emergency alert'
+                        ));
+                        item.appendChild(textElement(
+                            'p',
+                            '',
+                            `Block: ${alert.block || 'Not specified'} | Hazard: ${alert.hazard_type || 'Not specified'}`
+                        ));
+                        item.appendChild(textElement(
+                            'p',
+                            '',
+                            `Issued: ${formatSosTimestamp(alert.created_at)}`
+                        ));
+                        content.push(item);
 
-                validReports.forEach(({ report, coordinates }) => {
-                    const popup = document.createElement('div');
-                    popup.appendChild(textElement(
-                        'strong',
-                        '',
-                        report.title || 'Untitled report'
-                    ));
-                    popup.appendChild(textElement(
-                        'div',
-                        '',
-                        `Tracking code: ${report.tracking_code || 'Unavailable'}`
-                    ));
-                    popup.appendChild(textElement(
-                        'div',
-                        '',
-                        `Status: ${report.status || 'Unknown'}`
-                    ));
-                    popup.appendChild(textElement(
-                        'div',
-                        '',
-                        `Block: ${report.block || 'Not specified'}`
-                    ));
-                    window.L.marker(coordinates)
-                        .bindPopup(popup)
-                        .addTo(markerLayer);
-                });
-
-                if (validReports.length > 0) {
-                    map.fitBounds(
-                        validReports.map(item => item.coordinates),
-                        { padding: [24, 24], maxZoom: 15 }
+                        const latitude = Number(alert.center_latitude);
+                        const longitude = Number(alert.center_longitude);
+                        if (
+                            sosLayer &&
+                            Number.isFinite(latitude) &&
+                            Number.isFinite(longitude) &&
+                            latitude >= -90 && latitude <= 90 &&
+                            longitude >= -180 && longitude <= 180
+                        ) {
+                            const popup = document.createElement('div');
+                            popup.appendChild(textElement(
+                                'strong',
+                                '',
+                                alert.title || 'Emergency alert'
+                            ));
+                            popup.appendChild(textElement(
+                                'p',
+                                '',
+                                `Block: ${alert.block || 'Not specified'}`
+                            ));
+                            popup.appendChild(textElement(
+                                'p',
+                                '',
+                                `Hazard: ${alert.hazard_type || 'Not specified'}`
+                            ));
+                            popup.appendChild(textElement(
+                                'p',
+                                '',
+                                `Issued: ${formatSosTimestamp(alert.created_at)}`
+                            ));
+                            window.L.circle(
+                                [latitude, longitude],
+                                {
+                                    radius: Number(alert.radius_meters) || 50,
+                                    color: '#991b1b',
+                                    fillColor: '#dc2626',
+                                    fillOpacity: 0.3
+                                }
+                            ).bindPopup(popup).addTo(sosLayer);
+                        }
+                    });
+                    sosBannerElement.replaceChildren(...content);
+                    sosBannerElement.className = 'sos-live-banner';
+                } catch (error) {
+                    console.error('DNCC SOS alert loading error:', error);
+                    if (error.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
+                        return;
+                    }
+                    sosBannerElement.replaceChildren(
+                        textElement(
+                            'p',
+                            '',
+                            'Unable to load current emergency SOS alerts.'
+                        )
                     );
+                    sosBannerElement.className = 'workflow-notice error';
                 }
-                renderMapError();
-                invalidateMapSize();
             }
 
             function createButton(label, action, reportId, className) {
@@ -552,6 +682,23 @@
                     `Priority: ${report.priority || 'Not set'}`,
                     `Submitted: ${report.created_at ? new Date(report.created_at).toLocaleString() : 'Unavailable'}`
                 ].forEach(item => metadata.appendChild(textElement('span', '', item)));
+                const upvoteCount = Number(report.upvote_count);
+                metadata.appendChild(textElement(
+                    'span',
+                    'status-pill upvote-pill',
+                    `👍 ${Number.isFinite(upvoteCount) ? upvoteCount : 0} Upvotes`
+                ));
+                const parsedHoursOpen = Number(report.hours_open);
+                const hoursOpen = Number.isFinite(parsedHoursOpen)
+                    ? parsedHoursOpen
+                    : 0;
+                metadata.appendChild(textElement(
+                    'span',
+                    report.sla_overdue ? 'sla-pill overdue' : 'sla-pill',
+                    report.sla_overdue
+                        ? `⚠️ SLA Overdue (${hoursOpen}h open)`
+                        : `${hoursOpen}h open`
+                ));
                 card.appendChild(metadata);
                 card.appendChild(textElement('p', 'workflow-description', report.description || 'No description provided.'));
 
@@ -622,7 +769,6 @@
                         throw new Error('Unexpected DNCC queue response.');
                     }
                     const reports = response.data.reports;
-                    queueLoadError = null;
                     if (reports.length === 0) {
                         queueElement.replaceChildren(
                             textElement('p', 'muted', 'There are no reports assigned to DNCC.')
@@ -630,18 +776,11 @@
                     } else {
                         queueElement.replaceChildren(...reports.map(createReportCard));
                     }
-                    refreshMap(reports);
                 } catch (error) {
                     console.error('DNCC queue loading error:', error);
                     queueElement.replaceChildren(
                         textElement('p', 'muted', 'Unable to load the DNCC report queue.')
                     );
-                    queueLoadError =
-                        'Report locations are unavailable because the DNCC queue could not be loaded.';
-                    if (markerLayer) markerLayer.clearLayers();
-                    mapEmptyElement.className = 'workflow-notice info hidden';
-                    mapEmptyElement.textContent = '';
-                    renderMapError();
                     showNotice('error', error.message || 'Unable to load reports. Please try again.');
                 }
             }
@@ -678,6 +817,7 @@
                                 : 'Report resolved.'
                     );
                     await loadQueue();
+                    await loadMapLayers();
                 } catch (error) {
                     console.error('DNCC report action error:', error);
                     showNotice('error', error.message || 'The report action failed. Please try again.');
@@ -698,6 +838,52 @@
             document.getElementById('btn-refresh-queue').addEventListener('click', () => {
                 clearNotice();
                 loadQueue();
+                loadMapLayers();
+            });
+            sosForm.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (!sosForm.reportValidity()) return;
+
+                const submitButton = document.getElementById('btn-broadcast-sos');
+                const payload = {
+                    title: document.getElementById('sos-title').value.trim(),
+                    hazard_type: document.getElementById('sos-hazard-type').value,
+                    block: document.getElementById('sos-block').value,
+                    latitude: Number(document.getElementById('sos-latitude').value),
+                    longitude: Number(document.getElementById('sos-longitude').value),
+                    radius_meters: 50,
+                    description: document.getElementById('sos-description').value.trim()
+                };
+                submitButton.disabled = true;
+                submitButton.textContent = 'Broadcasting...';
+                sosNoticeElement.className = 'workflow-notice hidden';
+                sosNoticeElement.textContent = '';
+                try {
+                    const response = await window.API.post('/safety/sos', payload);
+                    const notifiedCount = response.data?.notifiedCount;
+                    if (!response.success || !response.data?.zone ||
+                        !Number.isInteger(notifiedCount)) {
+                        throw new Error('SOS broadcast did not return a notification count.');
+                    }
+                    sosForm.reset();
+                    sosNoticeElement.className = 'workflow-notice success';
+                    sosNoticeElement.textContent =
+                        `Emergency SOS broadcast. ${notifiedCount} citizen${notifiedCount === 1 ? '' : 's'} alerted.`;
+                    await Promise.all([loadActiveSos(), loadMapLayers()]);
+                } catch (error) {
+                    console.error('DNCC SOS broadcast error:', error);
+                    if (error.status === 401) {
+                        await window.API.signOut().catch(console.error);
+                        window.location.href = '../login.html';
+                        return;
+                    }
+                    sosNoticeElement.className = 'workflow-notice error';
+                    sosNoticeElement.textContent =
+                        error.message || 'Unable to broadcast the emergency SOS.';
+                } finally {
+                    submitButton.disabled = false;
+                    submitButton.textContent = 'Broadcast Emergency SOS';
+                }
             });
             queueElement.addEventListener('click', event => {
                 const button = event.target.closest('button[data-action]');
@@ -791,7 +977,11 @@
                 document.getElementById('officer-name').textContent =
                     u.fullName || u.email;
 
-                await loadQueue();
+                await Promise.all([
+                    loadQueue(),
+                    loadMapLayers(),
+                    loadActiveSos()
+                ]);
             } catch (err) {
                 console.error('DNCC authentication error:', err);
 

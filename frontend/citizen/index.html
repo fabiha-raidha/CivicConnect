@@ -108,11 +108,73 @@
             color: #92400e;
         }
 
+        .sos-live-banner {
+            padding: 18px 20px;
+            margin-bottom: 24px;
+            border: 2px solid #991b1b;
+            border-radius: 12px;
+            background: #b91c1c;
+            color: #fff;
+            box-shadow: 0 8px 20px rgba(127, 29, 29, 0.2);
+        }
+
+        .sos-live-banner.hidden {
+            display: none !important;
+        }
+
+        .sos-live-banner h2 {
+            margin: 0 0 10px;
+            color: inherit;
+        }
+
+        .sos-live-alert {
+            padding: 10px 0;
+            border-top: 1px solid rgba(255, 255, 255, 0.35);
+        }
+
+        .sos-live-alert p {
+            margin: 4px 0;
+        }
+
         .report-card {
             border: 1px solid #e5e7eb;
             border-radius: 10px;
             padding: 18px;
             margin-bottom: 14px;
+        }
+
+        .community-event-card,
+        .notification-card {
+            border: 1px solid #e5e7eb;
+            border-radius: 10px;
+            padding: 18px;
+            margin-bottom: 14px;
+        }
+
+        .notification-card.unread {
+            border-color: #93c5fd;
+            background: #eff6ff;
+        }
+
+        .notification-card.read {
+            background: #f8fafc;
+        }
+
+        .event-type-badge,
+        .unread-badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: #dbeafe;
+            color: #1e40af;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .unread-badge {
+            margin-left: 6px;
+            background: #dc2626;
+            color: #fff;
         }
 
         .report-card h4 {
@@ -294,6 +356,7 @@
     </header>
 
     <main class="container section">
+        <section id="sos-live-banner" class="sos-live-banner hidden" role="alert" aria-live="assertive"></section>
 
         <!-- Resident Profile -->
         <div class="status-card" style="margin-bottom: 30px;">
@@ -352,6 +415,11 @@
             <button type="button" id="btn-show-safety" class="btn btn-outline">
                 Fire Safety
             </button>
+
+            <button type="button" id="btn-show-notifications" class="btn btn-outline">
+                Events &amp; Notifications
+                <span id="unread-notification-badge" class="unread-badge hidden" aria-live="polite"></span>
+            </button>
         </div>
 
         <!-- F01: Report Submission -->
@@ -368,6 +436,7 @@
             </div>
 
             <div id="form-alert" class="notice hidden" role="alert"></div>
+            <div id="duplicate-report-notice" class="notice warning hidden" role="status" aria-live="polite"></div>
 
             <form id="report-form" class="report-form">
 
@@ -541,6 +610,8 @@
                 <span style="--marker-color:#2563eb">Verified</span>
                 <span style="--marker-color:#f97316">In Progress</span>
                 <span style="--marker-color:#16a34a">Resolved</span>
+                <span style="--marker-color:#dc2626">Fire / Safety Incident</span>
+                <span style="--marker-color:#0284c7">Water Hydrant (Hover for Service Dates)</span>
             </div>
             <div id="map-notice" class="notice info" role="status" aria-live="polite">
                 The report map has not been loaded yet.
@@ -665,25 +736,22 @@
             </div>
         </section>
 
-        <!-- Future Modules -->
-        <section class="citizen-section">
-            <div class="section-header">
-                <h3>Upcoming Citizen Services</h3>
-                <p>Additional community services planned for future phases.</p>
+        <section id="notifications-section" class="citizen-panel hidden">
+            <h3>Events &amp; Notifications</h3>
+            <div id="notifications-alert" class="notice hidden" role="status" aria-live="polite"></div>
+            <h4>Upcoming BWA Events &amp; Fire-Safety Trainings</h4>
+            <div id="upcoming-events-list" aria-live="polite">
+                <p class="muted">Loading upcoming events...</p>
             </div>
 
-            <div class="portals-grid">
-                <div class="portal-card">
-                    <div class="portal-icon">&#128680;</div>
-                    <h3>Fire &amp; Safety Module (F11)</h3>
-                    <p>
-                        Report fire, gas leaks, electrical risks, and view
-                        emergency assembly zones.
-                    </p>
-                    <span class="badge badge-pending">
-                        Available in Phase 6
-                    </span>
-                </div>
+            <div class="section-header">
+                <h4>My Notifications</h4>
+                <button type="button" id="btn-mark-all-notifications-read" class="btn btn-outline">
+                    Mark All as Read
+                </button>
+            </div>
+            <div id="notifications-list" aria-live="polite">
+                <p class="muted">Loading notifications...</p>
             </div>
         </section>
 
@@ -708,11 +776,32 @@
             const safetySection =
                 document.getElementById('safety-section');
 
+            const notificationsSection =
+                document.getElementById('notifications-section');
+
+            const notificationsAlert =
+                document.getElementById('notifications-alert');
+
+            const upcomingEventsList =
+                document.getElementById('upcoming-events-list');
+
+            const notificationsList =
+                document.getElementById('notifications-list');
+
+            const unreadNotificationBadge =
+                document.getElementById('unread-notification-badge');
+
+            const markAllNotificationsButton =
+                document.getElementById('btn-mark-all-notifications-read');
+
             const mapNotice =
                 document.getElementById('map-notice');
 
             const reportMapElement =
                 document.getElementById('citizen-report-map');
+
+            const sosBannerElement =
+                document.getElementById('sos-live-banner');
 
             const safetyMapElement =
                 document.getElementById('safety-map');
@@ -962,6 +1051,7 @@
                 reportsSection.classList.add('hidden');
                 mapSection.classList.add('hidden');
                 safetySection.classList.add('hidden');
+                notificationsSection.classList.add('hidden');
             }
 
             function showReports() {
@@ -969,6 +1059,7 @@
                 reportsSection.classList.remove('hidden');
                 mapSection.classList.add('hidden');
                 safetySection.classList.add('hidden');
+                notificationsSection.classList.add('hidden');
                 loadMyReports();
             }
 
@@ -977,6 +1068,7 @@
                 reportsSection.classList.add('hidden');
                 mapSection.classList.remove('hidden');
                 safetySection.classList.add('hidden');
+                notificationsSection.classList.add('hidden');
                 loadCitizenReportMap();
             }
 
@@ -985,7 +1077,336 @@
                 reportsSection.classList.add('hidden');
                 mapSection.classList.add('hidden');
                 safetySection.classList.remove('hidden');
+                notificationsSection.classList.add('hidden');
                 loadSafetyModule();
+            }
+
+            function showNotifications() {
+                formSection.classList.add('hidden');
+                reportsSection.classList.add('hidden');
+                mapSection.classList.add('hidden');
+                safetySection.classList.add('hidden');
+                notificationsSection.classList.remove('hidden');
+                hideNotice(notificationsAlert);
+                loadUpcomingEvents();
+                loadMyNotifications();
+            }
+
+            async function redirectCitizenForUnauthorized(error) {
+                if (error.status !== 401) return false;
+                await window.API.signOut().catch(console.error);
+                window.location.href = '../login.html';
+                return true;
+            }
+
+            function formatEventDate(value) {
+                const date = new Date(value);
+                return Number.isNaN(date.getTime())
+                    ? 'Date unavailable'
+                    : date.toLocaleString();
+            }
+
+            async function loadUpcomingEvents() {
+                upcomingEventsList.replaceChildren(
+                    createTextElement('p', 'muted', 'Loading upcoming events...')
+                );
+                try {
+                    const response = await window.API.get('/events');
+                    if (!response.success || !Array.isArray(response.data?.events)) {
+                        throw new Error('Unexpected events response.');
+                    }
+                    const now = Date.now();
+                    const upcomingEvents = response.data.events.filter(event => {
+                        const eventTime = new Date(event.event_date).getTime();
+                        const status = String(event.status || '').trim().toUpperCase();
+                        return (status === 'SCHEDULED' || status === '') &&
+                            Number.isFinite(eventTime) &&
+                            eventTime >= now;
+                    });
+                    if (upcomingEvents.length === 0) {
+                        upcomingEventsList.replaceChildren(
+                            createTextElement(
+                                'p',
+                                'muted',
+                                'There are no upcoming BWA events or fire-safety trainings.'
+                            )
+                        );
+                        return;
+                    }
+
+                    const eventTypeLabels = {
+                        COMMUNITY_EVENT: 'Community Event',
+                        FIRE_TRAINING: 'Fire-Safety Training',
+                        EMERGENCY_DRILL: 'Emergency Drill',
+                        AWARENESS_DRIVE: 'Awareness Drive'
+                    };
+                    upcomingEventsList.replaceChildren();
+                    upcomingEvents.forEach(event => {
+                        const card = document.createElement('article');
+                        card.className = 'community-event-card';
+                        card.appendChild(createTextElement(
+                            'h5',
+                            '',
+                            event.title || 'Community event'
+                        ));
+                        card.appendChild(createTextElement(
+                            'span',
+                            'event-type-badge',
+                            eventTypeLabels[event.event_type] || event.event_type || 'Event'
+                        ));
+                        [
+                            `Block: ${event.block || 'Not specified'}`,
+                            `Venue: ${event.venue || 'Not specified'}`,
+                            `Date and time: ${formatEventDate(event.event_date)}`
+                        ].forEach(detail => card.appendChild(
+                            createTextElement('p', 'muted', detail)
+                        ));
+                        card.appendChild(createTextElement(
+                            'p',
+                            '',
+                            event.description || 'No description provided.'
+                        ));
+                        upcomingEventsList.appendChild(card);
+                        const currentRsvpStatus =
+                            String(event.user_rsvp_status || '').toUpperCase();
+                        const goingCount = createTextElement(
+                            'p',
+                            'event-type-badge event-rsvp-count',
+                            `${event.rsvp_count ?? 0} Going`
+                        );
+                        card.appendChild(goingCount);
+                        const rsvpButton = createTextElement(
+                            'button',
+                            'btn btn-outline',
+                            currentRsvpStatus === 'GOING'
+                                ? 'Going ✓ (Cancel)'
+                                : 'Going (RSVP)'
+                        );
+                        rsvpButton.type = 'button';
+                        rsvpButton.dataset.rsvpStatus =
+                            currentRsvpStatus || 'NONE';
+                        rsvpButton.addEventListener('click', async () => {
+                            const previousStatus = rsvpButton.dataset.rsvpStatus;
+                            const previousCount = Number(event.rsvp_count) || 0;
+                            const nextStatus = previousStatus === 'GOING'
+                                ? 'CANCELLED'
+                                : 'GOING';
+                            const optimisticCount = Math.max(
+                                0,
+                                previousCount + (nextStatus === 'GOING' ? 1 : -1)
+                            );
+                            event.user_rsvp_status = nextStatus;
+                            event.rsvp_count = optimisticCount;
+                            rsvpButton.dataset.rsvpStatus = nextStatus;
+                            rsvpButton.textContent = nextStatus === 'GOING'
+                                ? 'Going ✓ (Cancel)'
+                                : 'Going (RSVP)';
+                            goingCount.textContent = `${optimisticCount} Going`;
+                            rsvpButton.disabled = true;
+                            try {
+                                const rsvpResponse = await window.API.post(
+                                    `/events/${encodeURIComponent(event.id)}/rsvp`,
+                                    { status: nextStatus }
+                                );
+                                const rsvp = rsvpResponse.data?.rsvp;
+                                if (
+                                    !rsvpResponse.success ||
+                                    !rsvp ||
+                                    !Number.isFinite(Number(rsvp.rsvp_count))
+                                ) {
+                                    throw new Error('Unable to update your event RSVP.');
+                                }
+                                const savedStatus =
+                                    String(rsvp.status || 'NONE').toUpperCase();
+                                rsvpButton.dataset.rsvpStatus = savedStatus;
+                                rsvpButton.textContent =
+                                    savedStatus === 'GOING'
+                                        ? 'Going ✓ (Cancel)'
+                                        : 'Going (RSVP)';
+                                goingCount.textContent =
+                                    `${Number(rsvp.rsvp_count)} Going`;
+                                event.user_rsvp_status =
+                                    savedStatus;
+                                event.rsvp_count = Number(rsvp.rsvp_count);
+                                hideNotice(notificationsAlert);
+                            } catch (error) {
+                                console.error('Event RSVP error:', error);
+                                event.user_rsvp_status = previousStatus;
+                                event.rsvp_count = previousCount;
+                                rsvpButton.dataset.rsvpStatus = previousStatus;
+                                rsvpButton.textContent =
+                                    previousStatus === 'GOING'
+                                        ? 'Going ✓ (Cancel)'
+                                        : 'Going (RSVP)';
+                                goingCount.textContent = `${previousCount} Going`;
+                                if (await redirectCitizenForUnauthorized(error)) return;
+                                showNotice(
+                                    notificationsAlert,
+                                    error.message || 'Unable to update your event RSVP.',
+                                    'error'
+                                );
+                            } finally {
+                                rsvpButton.disabled = false;
+                            }
+                        });
+                        card.appendChild(rsvpButton);
+                    });
+                } catch (error) {
+                    console.error('Upcoming events loading error:', error);
+                    if (await redirectCitizenForUnauthorized(error)) return;
+                    upcomingEventsList.replaceChildren(
+                        createTextElement(
+                            'p',
+                            'notice error',
+                            error.message || 'Unable to load upcoming events.'
+                        )
+                    );
+                }
+            }
+
+            async function loadMyNotifications() {
+                notificationsList.replaceChildren(
+                    createTextElement('p', 'muted', 'Loading notifications...')
+                );
+                try {
+                    const response = await window.API.get(
+                        '/events/notifications/my'
+                    );
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.notifications)
+                    ) {
+                        throw new Error('Unexpected notifications response.');
+                    }
+
+                    const notifications = response.data.notifications;
+                    const unreadCount = Number.isInteger(response.data.unreadCount)
+                        ? response.data.unreadCount
+                        : notifications.filter(item => !item.is_read).length;
+                    unreadNotificationBadge.textContent = String(unreadCount);
+                    unreadNotificationBadge.setAttribute(
+                        'aria-label',
+                        `${unreadCount} unread notifications`
+                    );
+                    unreadNotificationBadge.classList.toggle(
+                        'hidden',
+                        unreadCount === 0
+                    );
+                    markAllNotificationsButton.disabled = unreadCount === 0;
+
+                    if (notifications.length === 0) {
+                        notificationsList.replaceChildren(
+                            createTextElement(
+                                'p',
+                                'muted',
+                                'You have no notifications.'
+                            )
+                        );
+                        return;
+                    }
+
+                    notificationsList.replaceChildren();
+                    notifications.forEach(notification => {
+                        const isRead = Boolean(notification.is_read);
+                        const card = document.createElement('article');
+                        card.className = `notification-card ${isRead ? 'read' : 'unread'}`;
+                        card.appendChild(createTextElement(
+                            'h5',
+                            '',
+                            notification.title || 'Notification'
+                        ));
+                        card.appendChild(createTextElement(
+                            'p',
+                            '',
+                            notification.message || ''
+                        ));
+                        card.appendChild(createTextElement(
+                            'p',
+                            'muted',
+                            `${notification.type || 'Notification'} - ${formatEventDate(notification.created_at)}`
+                        ));
+                        card.appendChild(createTextElement(
+                            'span',
+                            'event-type-badge',
+                            isRead ? 'Read' : 'Unread'
+                        ));
+                        if (!isRead) {
+                            const markReadButton = createTextElement(
+                                'button',
+                                'btn btn-outline',
+                                'Mark Read'
+                            );
+                            markReadButton.type = 'button';
+                            markReadButton.dataset.notificationId =
+                                notification.id;
+                            card.appendChild(markReadButton);
+                        }
+                        notificationsList.appendChild(card);
+                    });
+                } catch (error) {
+                    console.error('Notifications loading error:', error);
+                    if (await redirectCitizenForUnauthorized(error)) return;
+                    showNotice(
+                        notificationsAlert,
+                        error.message || 'Unable to load notifications.',
+                        'error'
+                    );
+                    notificationsList.replaceChildren(
+                        createTextElement(
+                            'p',
+                            'muted',
+                            'Notifications could not be loaded.'
+                        )
+                    );
+                }
+            }
+
+            async function markNotificationRead(button) {
+                button.disabled = true;
+                try {
+                    const response = await window.API.patch(
+                        `/events/notifications/${encodeURIComponent(button.dataset.notificationId)}/read`,
+                        {}
+                    );
+                    if (!response.success) {
+                        throw new Error(response.message || 'Notification update failed.');
+                    }
+                    showNotice(notificationsAlert, 'Notification marked as read.', 'success');
+                    await loadMyNotifications();
+                } catch (error) {
+                    console.error('Mark notification read error:', error);
+                    if (await redirectCitizenForUnauthorized(error)) return;
+                    showNotice(
+                        notificationsAlert,
+                        error.message || 'Unable to mark the notification as read.',
+                        'error'
+                    );
+                    button.disabled = false;
+                }
+            }
+
+            async function markAllNotificationsRead() {
+                markAllNotificationsButton.disabled = true;
+                try {
+                    const response = await window.API.patch(
+                        '/events/notifications/read-all',
+                        {}
+                    );
+                    if (!response.success) {
+                        throw new Error(response.message || 'Notification update failed.');
+                    }
+                    showNotice(notificationsAlert, 'All notifications marked as read.', 'success');
+                    await loadMyNotifications();
+                } catch (error) {
+                    console.error('Mark all notifications read error:', error);
+                    if (await redirectCitizenForUnauthorized(error)) return;
+                    showNotice(
+                        notificationsAlert,
+                        error.message || 'Unable to mark all notifications as read.',
+                        'error'
+                    );
+                    markAllNotificationsButton.disabled = false;
+                }
             }
 
             function initializeCitizenReportMap() {
@@ -1019,12 +1440,18 @@
 
                 showNotice(mapNotice, 'Loading community reports...', 'info');
                 try {
-                    const response = await window.API.get('/reports/map');
+                    const [response, safetyRes] = await Promise.all([
+                        window.API.get('/reports/map'),
+                        window.API.get('/safety/map')
+                    ]);
                     if (
                         !response.success ||
-                        !Array.isArray(response.data?.reports)
+                        !Array.isArray(response.data?.reports) ||
+                        !safetyRes.success ||
+                        !Array.isArray(safetyRes.data?.incidents) ||
+                        !Array.isArray(safetyRes.data?.hydrants)
                     ) {
-                        throw new Error('Unexpected community map response.');
+                        throw new Error('Unexpected map response.');
                     }
 
                     reportMapMarkers.clearLayers();
@@ -1038,6 +1465,7 @@
                     };
 
                     response.data.reports.forEach(report => {
+                        if (String(report.status || '').toLowerCase() === 'rejected') return;
                         const latitude = Number(report.latitude);
                         const longitude = Number(report.longitude);
                         if (
@@ -1073,6 +1501,86 @@
                             '',
                             report.block || 'Block unavailable'
                         ));
+                        const upvoteCount = createTextElement(
+                            'div',
+                            'neighbor-upvote-count',
+                            `👍 ${report.upvote_count || 0} Neighbor Upvotes`
+                        );
+                        popup.appendChild(upvoteCount);
+                        const upvoteButton = createTextElement(
+                            'button',
+                            'btn btn-sm btn-outline',
+                            report.user_upvoted ? 'Upvoted ✓' : 'Upvote Issue'
+                        );
+                        upvoteButton.type = 'button';
+                        upvoteButton.dataset.upvoted = String(
+                            report.user_upvoted === true
+                        );
+                        upvoteButton.addEventListener('click', async () => {
+                            const previousUpvoted =
+                                report.user_upvoted === true;
+                            const previousCount =
+                                Number(report.upvote_count) || 0;
+                            const nextUpvoted = !previousUpvoted;
+                            const optimisticCount = Math.max(
+                                0,
+                                previousCount + (nextUpvoted ? 1 : -1)
+                            );
+                            report.user_upvoted = nextUpvoted;
+                            report.upvote_count = optimisticCount;
+                            upvoteCount.textContent =
+                                `👍 ${optimisticCount} Neighbor Upvotes`;
+                            upvoteButton.dataset.upvoted =
+                                String(nextUpvoted);
+                            upvoteButton.textContent = nextUpvoted
+                                ? 'Upvoted ✓'
+                                : 'Upvote Issue';
+                            upvoteButton.disabled = true;
+                            try {
+                                const upvoteResponse = await window.API.post(
+                                    `/reports/${encodeURIComponent(report.id)}/upvote`,
+                                    {}
+                                );
+                                const result = upvoteResponse.data?.upvote;
+                                if (
+                                    !upvoteResponse.success ||
+                                    typeof result?.upvoted !== 'boolean' ||
+                                    !Number.isFinite(Number(result.upvote_count))
+                                ) {
+                                    throw new Error('Unable to update the report upvote.');
+                                }
+                                report.user_upvoted = result.upvoted;
+                                report.upvote_count =
+                                    Number(result.upvote_count);
+                                upvoteCount.textContent =
+                                    `👍 ${report.upvote_count} Neighbor Upvotes`;
+                                upvoteButton.dataset.upvoted =
+                                    String(result.upvoted);
+                                upvoteButton.textContent = result.upvoted
+                                    ? 'Upvoted ✓'
+                                    : 'Upvote Issue';
+                            } catch (error) {
+                                console.error('Report upvote error:', error);
+                                report.user_upvoted = previousUpvoted;
+                                report.upvote_count = previousCount;
+                                upvoteCount.textContent =
+                                    `👍 ${previousCount} Neighbor Upvotes`;
+                                upvoteButton.dataset.upvoted =
+                                    String(previousUpvoted);
+                                upvoteButton.textContent = previousUpvoted
+                                    ? 'Upvoted ✓'
+                                    : 'Upvote Issue';
+                                if (await redirectCitizenForUnauthorized(error)) return;
+                                showNotice(
+                                    mapNotice,
+                                    error.message || 'Unable to update the report upvote.',
+                                    'error'
+                                );
+                            } finally {
+                                upvoteButton.disabled = false;
+                            }
+                        });
+                        popup.appendChild(upvoteButton);
                         window.L.circleMarker([latitude, longitude], {
                             radius: 8,
                             color,
@@ -1081,10 +1589,101 @@
                         }).bindPopup(popup).addTo(reportMapMarkers);
                     });
 
+                    safetyRes.data.incidents.forEach(incident => {
+                        const latitude = Number(incident.latitude);
+                        const longitude = Number(incident.longitude);
+                        if (
+                            !Number.isFinite(latitude) ||
+                            !Number.isFinite(longitude) ||
+                            latitude < -90 || latitude > 90 ||
+                            longitude < -180 || longitude > 180
+                        ) return;
+
+                        validLocations.push([latitude, longitude]);
+                        const popup = document.createElement('div');
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Incident Type: ${incident.incident_type || 'Not specified'}`
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Severity: ${incident.severity || 'Not specified'}`
+                        ));
+                        popup.appendChild(createTextElement(
+                            'strong',
+                            '',
+                            incident.title || 'Fire / safety incident'
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Block: ${incident.block || 'Not specified'}`
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Status: ${incident.status || 'Unknown'}`
+                        ));
+                        window.L.circleMarker([latitude, longitude], {
+                            radius: 9,
+                            color: '#dc2626',
+                            fillColor: '#dc2626',
+                            fillOpacity: 0.9
+                        }).bindPopup(popup).addTo(reportMapMarkers);
+                    });
+
+                    safetyRes.data.hydrants.forEach(hydrant => {
+                        const latitude = Number(hydrant.latitude);
+                        const longitude = Number(hydrant.longitude);
+                        if (
+                            !Number.isFinite(latitude) ||
+                            !Number.isFinite(longitude) ||
+                            latitude < -90 || latitude > 90 ||
+                            longitude < -180 || longitude > 180
+                        ) return;
+
+                        validLocations.push([latitude, longitude]);
+                        const lastServiced =
+                            hydrant.last_serviced_at || 'Not recorded';
+                        const nextServiceDue =
+                            hydrant.next_service_due || 'Not scheduled';
+                        const popup = document.createElement('div');
+                        popup.appendChild(createTextElement(
+                            'strong',
+                            '',
+                            hydrant.name || 'Verified water hydrant'
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Block: ${hydrant.block || 'Not specified'}`
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Last Serviced: ${lastServiced}`
+                        ));
+                        popup.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Next Service Due: ${nextServiceDue}`
+                        ));
+                        window.L.circleMarker([latitude, longitude], {
+                            radius: 8,
+                            color: '#0284c7',
+                            fillColor: '#0284c7',
+                            fillOpacity: 0.9
+                        }).bindTooltip(popup.cloneNode(true))
+                            .bindPopup(popup)
+                            .addTo(reportMapMarkers);
+                    });
+
                     if (validLocations.length === 0) {
                         showNotice(
                             mapNotice,
-                            'No eligible community reports are available to display.',
+                            'No eligible community reports, active incidents, or verified hydrants are available to display.',
                             'info'
                         );
                     } else {
@@ -1264,6 +1863,22 @@
                             '',
                             hydrant.block || 'Block not specified'
                         ));
+                        const serviceTooltip = document.createElement('div');
+                        serviceTooltip.appendChild(createTextElement(
+                            'strong',
+                            '',
+                            hydrant.name || 'Verified water hydrant'
+                        ));
+                        serviceTooltip.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Last Serviced: ${hydrant.last_serviced_at || 'Not recorded'}`
+                        ));
+                        serviceTooltip.appendChild(createTextElement(
+                            'div',
+                            '',
+                            `Next Service Due: ${hydrant.next_service_due || 'Not scheduled'}`
+                        ));
                         if (hydrant.contact_phone) {
                             popup.appendChild(createTextElement(
                                 'div',
@@ -1276,7 +1891,9 @@
                             color: '#1d4ed8',
                             fillColor: '#2563eb',
                             fillOpacity: 0.9
-                        }).bindPopup(popup).addTo(safetyMapMarkers);
+                        }).bindTooltip(serviceTooltip)
+                            .bindPopup(popup)
+                            .addTo(safetyMapMarkers);
                     });
 
                     if (validLocations.length === 0) {
@@ -1487,6 +2104,66 @@
                         ? ''
                         : String(value);
                 return element;
+            }
+
+            async function loadActiveSosBanner() {
+                try {
+                    const response = await window.API.get('/safety/sos/active');
+                    if (
+                        !response.success ||
+                        !Array.isArray(response.data?.alerts)
+                    ) {
+                        throw new Error('Unexpected emergency SOS response.');
+                    }
+
+                    const alerts = response.data.alerts;
+                    if (alerts.length === 0) {
+                        sosBannerElement.replaceChildren();
+                        sosBannerElement.className = 'sos-live-banner hidden';
+                        return;
+                    }
+
+                    const content = [
+                        createTextElement('h2', '', 'Emergency SOS Alerts')
+                    ];
+                    alerts.forEach(alert => {
+                        const item = document.createElement('article');
+                        item.className = 'sos-live-alert';
+                        const createdAt = new Date(alert.created_at);
+                        const timestamp = Number.isNaN(createdAt.getTime())
+                            ? 'Time unavailable'
+                            : createdAt.toLocaleString();
+                        item.appendChild(createTextElement(
+                            'strong',
+                            '',
+                            alert.title || 'Emergency alert'
+                        ));
+                        item.appendChild(createTextElement(
+                            'p',
+                            '',
+                            `Block: ${alert.block || 'Not specified'} | Hazard: ${alert.hazard_type || 'Not specified'}`
+                        ));
+                        item.appendChild(createTextElement(
+                            'p',
+                            '',
+                            `Issued: ${timestamp}`
+                        ));
+                        content.push(item);
+                    });
+                    sosBannerElement.replaceChildren(...content);
+                    sosBannerElement.className = 'sos-live-banner';
+                } catch (error) {
+                    console.error('Emergency SOS alert loading error:', error);
+                    if (await redirectCitizenForUnauthorized(error)) return;
+                    sosBannerElement.replaceChildren(
+                        createTextElement(
+                            'p',
+                            '',
+                            'Unable to load current emergency SOS alerts.'
+                        )
+                    );
+                    sosBannerElement.className = 'sos-live-banner';
+                }
             }
 
             function renderStatusHistory(timeline, history) {
@@ -2153,6 +2830,10 @@
 
                     event.preventDefault();
                     hideNotice(formAlert);
+                    const duplicateNotice =
+                        document.getElementById('duplicate-report-notice');
+                    duplicateNotice.replaceChildren();
+                    duplicateNotice.classList.add('hidden');
 
                     const submitButton =
                         document.getElementById('btn-submit-report');
@@ -2258,6 +2939,30 @@
                         }
 
                         const report = response.data.report;
+                        const possibleDuplicates = Array.isArray(
+                            response.data?.possible_duplicates
+                        )
+                            ? response.data.possible_duplicates
+                            : Array.isArray(report.possible_duplicates)
+                                ? report.possible_duplicates
+                                : [];
+                        if (possibleDuplicates.length > 0) {
+                            const heading = createTextElement(
+                                'strong',
+                                '',
+                                'Nearby matching reports were found:'
+                            );
+                            const list = document.createElement('ul');
+                            possibleDuplicates.forEach(duplicate => {
+                                list.appendChild(createTextElement(
+                                    'li',
+                                    '',
+                                    `${duplicate.tracking_code || 'Tracking code unavailable'} - ${duplicate.title || 'Untitled report'}`
+                                ));
+                            });
+                            duplicateNotice.replaceChildren(heading, list);
+                            duplicateNotice.classList.remove('hidden');
+                        }
                         const imageUploadResult = selectedImages.length > 0
                             ? await uploadReportImages(report.id, selectedImages)
                             : { uploadedCount: 0, error: null };
@@ -2400,6 +3105,21 @@
 
             document.getElementById('btn-show-safety')
                 .addEventListener('click', showSafetyModule);
+
+            document.getElementById('btn-show-notifications')
+                .addEventListener('click', showNotifications);
+
+            markAllNotificationsButton.addEventListener(
+                'click',
+                markAllNotificationsRead
+            );
+
+            notificationsList.addEventListener('click', event => {
+                const button =
+                    event.target.closest('button[data-notification-id]');
+                if (!button || !notificationsList.contains(button)) return;
+                markNotificationRead(button);
+            });
 
             document.getElementById('btn-refresh-map')
                 .addEventListener('click', loadCitizenReportMap);
@@ -2546,7 +3266,9 @@
                 });
 
             // Initialize dashboard.
+            await loadActiveSosBanner();
             await loadCategories();
+            await loadMyNotifications();
         });
     </script>
 </body>

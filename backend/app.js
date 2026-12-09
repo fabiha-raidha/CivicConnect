@@ -10,6 +10,7 @@ const authRoutes = require('./src/routes/auth.routes');
 const reportRoutes = require('./src/routes/report.routes');
 const incidentRoutes = require('./src/routes/incident.routes');
 const safetyRoutes = require('./src/routes/safety.routes');
+const eventRoutes = require('./src/routes/event.routes');
 
 const notFoundHandler = require('./src/middleware/notFoundHandler');
 const errorHandler = require('./src/middleware/errorHandler');
@@ -60,6 +61,7 @@ app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/incidents', incidentRoutes);
+app.use('/api/events', eventRoutes);
 app.use('/api/safety', safetyRoutes);
 
 // 6. Public Frontend Configuration Endpoint

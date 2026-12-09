@@ -1,7 +1,6 @@
-
 /**
- * CivicConnect Centralized API Client
- * Handles API requests, Supabase sessions, token refresh and logout.
+- CivicConnect Centralized API Client
+- Handles API requests, Supabase sessions, token refresh and logout.
  */
 const API = (function () {
     const isLocalDevelopment =
@@ -18,9 +17,6 @@ const API = (function () {
     let supabaseClient = null;
     let supabaseClientPromise = null;
 
-    /**
-     * Retrieve and cache the shared Supabase client.
-     */
     async function getSupabaseClient() {
         if (supabaseClient) {
             return supabaseClient;
@@ -70,14 +66,9 @@ const API = (function () {
         }
     }
 
-    /**
-     * Get a valid Supabase access token.
-     * Refresh it when it is close to expiring.
-     */
     async function getAccessToken() {
         const client = await getSupabaseClient();
 
-        // Supabase is the single source of truth for authentication.
         if (!client) {
             clearToken();
             throw new Error(
@@ -102,7 +93,6 @@ const API = (function () {
         const currentTime = Math.floor(Date.now() / 1000);
         const expiresAt = session.expires_at || 0;
 
-        // Refresh when the token expires within the next 60 seconds.
         if (expiresAt <= currentTime + 60) {
             const { data: refreshedData, error: refreshError } =
                 await client.auth.refreshSession();
@@ -123,13 +113,8 @@ const API = (function () {
         return session.access_token;
     }
 
-    /**
-     * Internal API request helper.
-     */
     async function request(endpoint, options = {}) {
         const url = `${BASE_URL}${endpoint}`;
-
-        // skipAuth is internal and must not be passed to fetch().
         const { skipAuth = false, ...fetchOptions } = options;
 
         const headers = {
@@ -184,9 +169,6 @@ const API = (function () {
         localStorage.removeItem('civicconnect_user');
     }
 
-    /**
-     * Sign out from the current Supabase session and clear local token data.
-     */
     async function signOut() {
         try {
             const client = await getSupabaseClient();
@@ -205,11 +187,6 @@ const API = (function () {
         }
     }
 
-    /**
-     * Retrieve public frontend configuration.
-     * This request must not invoke getAccessToken(), otherwise
-     * Supabase client initialization would become recursive.
-     */
     async function getConfig() {
         if (
             window.SUPABASE_CONFIG?.url &&
@@ -325,7 +302,153 @@ const API = (function () {
             }),
 
         delete: (endpoint, options) =>
-            request(endpoint, { ...options, method: 'DELETE' })
+            request(endpoint, { ...options, method: 'DELETE' }),
+
+        mapLayers: {
+            escapeHtml(value) {
+                return String(value ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            },
+
+            createPin(bgColor, emoji) {
+                return L.divIcon({
+                    className: 'civic-custom-pin',
+                    html: `<div style="background:${bgColor};color:#fff;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${emoji}</div>`,
+                    iconSize: [30, 30],
+                    iconAnchor: [15, 15]
+                });
+            },
+
+            async renderHydrants(map, role, layerGroup) {
+                const target = layerGroup || L.layerGroup().addTo(map);
+                target.clearLayers();
+                const res = await request('/safety/hydrants', { method: 'GET' });
+                const hydrants = res?.data?.hydrants || [];
+                const icon = this.createPin('#0284c7', '💧');
+
+                hydrants.forEach(h => {
+                    const last = h.last_serviced_at || 'Not recorded';
+                    const next = h.next_service_due || 'Not scheduled';
+                    const marker = L.marker([h.latitude, h.longitude], { icon }).addTo(target);
+
+                    marker.bindTooltip(
+                        `<div style="font-size:12px;line-height:1.4;">
+                            <strong>${this.escapeHtml(h.name)}</strong><br/>
+                            Block: ${this.escapeHtml(h.block || 'N/A')}<br/>
+                            Last Serviced: <strong>${this.escapeHtml(last)}</strong><br/>
+                            Next Service Due: <strong>${this.escapeHtml(next)}</strong>
+                            ${role === 'DNCC_OFFICER' ? '<br/><em style="color:#0284c7;">Click pin to update service dates</em>' : ''}
+                        </div>`,
+                        { direction: 'top', offset: [0, -10] }
+                    );
+
+                    if (role === 'DNCC_OFFICER') {
+                        marker.on('click', () => {
+                            marker.bindPopup(`
+                                <div style="min-width:210px;font-size:12px;">
+                                    <strong>Update Hydrant Service</strong>
+                                    <p style="margin:4px 0 8px;color:#475569;">${this.escapeHtml(h.name)}</p>
+                                    <label style="display:block;margin-bottom:4px;">Last Serviced Date
+                                        <input type="date" id="hyd-last-${h.id}" value="${this.escapeHtml(h.last_serviced_at || '')}" style="width:100%;padding:4px;margin-top:2px;"/>
+                                    </label>
+                                    <label style="display:block;margin-bottom:8px;">Next Service Due
+                                        <input type="date" id="hyd-next-${h.id}" value="${this.escapeHtml(h.next_service_due || '')}" style="width:100%;padding:4px;margin-top:2px;"/>
+                                    </label>
+                                    <button type="button" id="hyd-save-${h.id}" style="width:100%;background:#0284c7;color:#fff;border:none;padding:6px;border-radius:4px;cursor:pointer;font-weight:600;">Save Dates</button>
+                                    <div id="hyd-msg-${h.id}" style="margin-top:4px;font-size:11px;"></div>
+                                </div>
+                            `).openPopup();
+
+                            setTimeout(() => {
+                                const btn = document.getElementById(`hyd-save-${h.id}`);
+                                if (!btn) return;
+                                btn.onclick = async () => {
+                                    const lastVal = document.getElementById(`hyd-last-${h.id}`).value;
+                                    const nextVal = document.getElementById(`hyd-next-${h.id}`).value;
+                                    const msgEl = document.getElementById(`hyd-msg-${h.id}`);
+                                    msgEl.textContent = 'Saving...';
+                                    try {
+                                        await request(`/safety/hydrants/${h.id}/service`, {
+                                            method: 'PATCH',
+                                            body: JSON.stringify({
+                                                last_serviced_at: lastVal,
+                                                next_service_due: nextVal
+                                            })
+                                        });
+                                        msgEl.style.color = '#16a34a';
+                                        msgEl.textContent = 'Updated!';
+                                        await this.renderHydrants(map, role, target);
+                                    } catch (err) {
+                                        msgEl.style.color = '#dc2626';
+                                        msgEl.textContent = err.message || 'Update failed';
+                                    }
+                                };
+                            }, 50);
+                        });
+                    }
+                });
+                return target;
+            },
+
+            async renderCitizenFireIncidents(map, layerGroup) {
+                const target = layerGroup || L.layerGroup().addTo(map);
+                target.clearLayers();
+                const res = await request('/safety/map', { method: 'GET' });
+                const incidents = res?.data?.incidents || [];
+                const icon = this.createPin('#dc2626', '🔥');
+
+                incidents.forEach(inc => {
+                    L.marker([inc.latitude, inc.longitude], { icon })
+                        .addTo(target)
+                        .bindPopup(`
+                            <div style="font-size:12px;max-width:220px;">
+                                <span style="background:#fee2e2;color:#b91c1c;padding:2px 6px;border-radius:4px;font-weight:700;">
+                                    ${this.escapeHtml(inc.incident_type)} • ${this.escapeHtml(inc.severity)}
+                                </span>
+                                <h4 style="margin:6px 0 4px;">${this.escapeHtml(inc.title)}</h4>
+                                <p style="margin:0 0 4px;color:#334155;">${this.escapeHtml(inc.description)}</p>
+                                <small style="color:#64748b;">${this.escapeHtml(inc.block)} • ${this.escapeHtml(inc.status || 'Reported')}</small>
+                            </div>
+                        `);
+                });
+                return target;
+            },
+
+            async renderAllAuthorityReports(map, layerGroup) {
+                const target = layerGroup || L.layerGroup().addTo(map);
+                target.clearLayers();
+                const res = await request('/reports/map/authority', { method: 'GET' });
+                const reports = res?.data?.reports || [];
+                const colors = {
+                    Submitted: '#f59e0b',
+                    Verified: '#3b82f6',
+                    Escalated: '#8b5cf6',
+                    'In Progress': '#0ea5e9',
+                    Resolved: '#16a34a',
+                    Rejected: '#64748b'
+                };
+
+                reports.forEach(rep => {
+                    const color = colors[rep.status] || '#475569';
+                    L.marker([rep.latitude, rep.longitude], { icon: this.createPin(color, '📍') })
+                        .addTo(target)
+                        .bindPopup(`
+                            <div style="font-size:12px;max-width:230px;">
+                                <strong>${this.escapeHtml(rep.tracking_code)}</strong>
+                                <span style="float:right;background:${color};color:#fff;padding:1px 6px;border-radius:4px;">${this.escapeHtml(rep.status)}</span>
+                                <h4 style="margin:6px 0 4px;">${this.escapeHtml(rep.title)}</h4>
+                                <p style="margin:0 0 4px;color:#334155;">${this.escapeHtml(rep.category_name || '')} • ${this.escapeHtml(rep.block)}</p>
+                                <small style="color:#64748b;">Assigned: <strong>${this.escapeHtml(rep.assigned_authority_code || 'Unassigned')}</strong></small>
+                            </div>
+                        `);
+                });
+                return target;
+            }
+        }
     };
 })();
 

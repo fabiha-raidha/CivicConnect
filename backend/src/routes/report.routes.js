@@ -1,4 +1,3 @@
-
 const express = require('express');
 const router = express.Router();
 
@@ -10,7 +9,6 @@ const {
   requireAuthority
 } = require('../middleware/auth');
 
-// Authentication is shared; role and authority checks are endpoint-specific.
 router.use(authenticate, requireAuth);
 
 router.get(
@@ -19,21 +17,29 @@ router.get(
   ReportController.getCitizenReportMap
 );
 
-// List active report categories.
+router.get(
+  '/map/authority',
+  requireRole(['BWA_ADMIN', 'DNCC_OFFICER', 'PLATFORM_ADMIN']),
+  ReportController.getAuthorityReportMap
+);
+
 router.get(
   '/categories',
   requireRole(['CITIZEN']),
   ReportController.getCategories
 );
 
-// Submit a new community report.
 router.post(
   '/',
   requireRole(['CITIZEN']),
   ReportController.createReport
 );
+router.post(
+  '/:reportId/upvote',
+  requireRole(['CITIZEN']),
+  ReportController.toggleUpvote
+);
 
-// Retrieve only the authenticated citizen's own reports.
 router.get(
   '/my',
   requireRole(['CITIZEN']),
@@ -89,6 +95,12 @@ router.post(
   '/bwa/:reportId/escalate',
   requireAuthority('BWA'),
   ReportController.escalateBwaReport
+);
+
+router.patch(
+  '/bwa/:reportId/resolve',
+  requireAuthority('BWA'),
+  ReportController.resolveBwaReport
 );
 
 // DNCC assignment acceptance and resolution.

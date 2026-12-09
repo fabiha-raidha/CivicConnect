@@ -87,7 +87,7 @@ class ReportController {
    */
   static async getCitizenReportMap(req, res, next) {
     try {
-      const reports = await ReportService.getCitizenReportMap();
+      const reports = await ReportService.getCitizenReportMap(req.user.id);
       return res.status(200).json({
         success: true,
         data: { reports, count: reports.length }
@@ -96,6 +96,19 @@ class ReportController {
       next(err);
     }
   }
+
+  static async getAuthorityReportMap(req, res, next) {
+    try {
+      const reports = await ReportService.getAuthorityReportMap();
+      return res.status(200).json({
+        success: true,
+        data: { reports, count: reports.length }
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
 
   /**
    * POST /api/reports
@@ -289,6 +302,25 @@ class ReportController {
         success: true,
         message: 'Community report submitted successfully.',
         data: { report }
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async toggleUpvote(req, res, next) {
+    const reportId = getValidatedReportId(req, res);
+    if (!reportId) return;
+
+    try {
+      const result = await ReportService.toggleReportUpvote({
+        reportId,
+        userId: req.user.id
+      });
+      return res.status(200).json({
+        success: true,
+        message: result.upvoted ? 'Report upvoted.' : 'Upvote removed.',
+        data: { upvote: result }
       });
     } catch (err) {
       next(err);
@@ -591,6 +623,35 @@ class ReportController {
       return sendWorkflowSuccess(
         res,
         'Report escalated to DNCC successfully.',
+        report
+      );
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async resolveBwaReport(req, res, next) {
+    const reportId = getValidatedReportId(req, res);
+    if (!reportId) return;
+    const resolutionNote = getRequiredReason(
+      req,
+      res,
+      'resolution_note',
+      'Resolution note'
+    );
+    if (!resolutionNote) return;
+
+    try {
+      const report = await ReportService.resolveBwaReport({
+        reportId,
+        userId: req.user.id,
+        authorityId: req.user.authorityId,
+        resolutionNote,
+        req
+      });
+      return sendWorkflowSuccess(
+        res,
+        'Report resolved by BWA successfully.',
         report
       );
     } catch (err) {

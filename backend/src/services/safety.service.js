@@ -25,6 +25,14 @@ function hasValidCoordinates(latitude, longitude) {
     Number(longitude) <= 180;
 }
 
+function formatDateOnly(value) {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? null
+    : parsed.toISOString().slice(0, 10);
+}
+
 class SafetyService {
   static async createIncident({ userId, incidentData, req }) {
     const datePart = new Date()
@@ -126,7 +134,7 @@ class SafetyService {
   }
 
   static async getSafetyMap() {
-    const [zonesResult, hydrantsResult] = await Promise.all([
+    const [zonesResult, hydrantsResult, incidentsResult] = await Promise.all([
       db.query(`
         SELECT
           id,
@@ -156,7 +164,8 @@ class SafetyService {
           latitude,
           longitude,
           operational_hours,
-          last_inspected_at
+          last_inspected_at,
+          next_service_due
         FROM emergency_resources
         WHERE is_verified IS TRUE
           AND verification_status = 'VERIFIED'
@@ -166,6 +175,25 @@ class SafetyService {
             'hydrant'
           )
         ORDER BY name ASC, id ASC;
+      `),
+      db.query(`
+        SELECT
+          id,
+          tracking_code,
+          incident_type,
+          severity,
+          title,
+          description,
+          latitude,
+          longitude,
+          location_description,
+          block,
+          occurrence_time,
+          status,
+          created_at
+        FROM incidents
+        WHERE COALESCE(status, 'Reported') NOT IN ('False Alarm', 'Resolved', 'Closed')
+        ORDER BY created_at DESC, id DESC;
       `)
     ]);
 
@@ -178,17 +206,222 @@ class SafetyService {
       .filter(zone =>
         hasValidCoordinates(zone.center_latitude, zone.center_longitude)
       );
+
     const hydrants = hydrantsResult.rows
       .map(resource => ({
         ...resource,
         latitude: Number(resource.latitude),
-        longitude: Number(resource.longitude)
+        longitude: Number(resource.longitude),
+        last_serviced_at: formatDateOnly(resource.last_inspected_at),
+        next_service_due: formatDateOnly(resource.next_service_due)
       }))
       .filter(resource =>
         hasValidCoordinates(resource.latitude, resource.longitude)
       );
 
-    return { hazard_zones: hazardZones, hydrants };
+    const incidents = incidentsResult.rows
+      .map(inc => ({
+        ...inc,
+        latitude: Number(inc.latitude),
+        longitude: Number(inc.longitude)
+      }))
+      .filter(inc =>
+        hasValidCoordinates(inc.latitude, inc.longitude)
+      );
+
+    return { hazard_zones: hazardZones, hydrants, incidents };
+  }
+
+  static async broadcastSos({
+    title,
+    hazardType,
+    block,
+    description,
+    latitude,
+    longitude,
+    radiusMeters,
+    userId,
+    req
+  }) {
+    return db.transaction(async client => {
+      const zoneResult = await client.query(`
+        INSERT INTO hazard_zones (
+          title,
+          hazard_type,
+          severity,
+          description,
+          radius_meters,
+          center_latitude,
+          center_longitude,
+          block,
+          is_active,
+          authorized_by_user_id
+        )
+        VALUES ($1, $2, 'CRITICAL', $3, $4, $5, $6, $7, TRUE, $8)
+        RETURNING
+          id,
+          title,
+          hazard_type,
+          severity,
+          description,
+          radius_meters,
+          center_latitude,
+          center_longitude,
+          block,
+          is_active,
+          authorized_by_user_id,
+          expires_at,
+          created_at;
+      `, [
+        title,
+        hazardType,
+        description,
+        radiusMeters,
+        latitude,
+        longitude,
+        block,
+        userId
+      ]);
+      const zone = zoneResult.rows[0];
+
+      const notificationResult = await client.query(`
+        INSERT INTO notifications (user_id, title, message, type)
+        SELECT DISTINCT
+          u.id,
+          $1,
+          $2,
+          'EMERGENCY_SOS'
+        FROM users u
+        JOIN user_roles ur ON ur.user_id = u.id
+        JOIN roles recipient_role ON recipient_role.id = ur.role_id
+        WHERE recipient_role.name = 'CITIZEN'
+          AND COALESCE(u.is_active, TRUE) = TRUE
+          AND (
+            $3 = 'All Blocks'
+            OR LOWER(TRIM(REGEXP_REPLACE(
+              COALESCE(u.residential_block, ''),
+              '^Block[[:space:]]+',
+              '',
+              'i'
+            ))) = LOWER(TRIM(REGEXP_REPLACE(
+              $3,
+              '^Block[[:space:]]+',
+              '',
+              'i'
+            )))
+          );
+      `, [
+        title,
+        description,
+        block
+      ]);
+
+      await AuditService.logAction({
+        userId,
+        action: 'EMERGENCY_SOS_BROADCAST',
+        entityType: 'HAZARD_ZONES',
+        entityId: zone.id,
+        details: {
+          title,
+          hazardType,
+          block,
+          notifiedCount: notificationResult.rowCount
+        },
+        req,
+        required: true,
+        client
+      });
+
+      return { zone, notifiedCount: notificationResult.rowCount };
+    });
+  }
+
+  static async getActiveSosAlerts() {
+    const result = await db.query(`
+      SELECT
+        id,
+        title,
+        hazard_type,
+        severity,
+        description,
+        radius_meters,
+        center_latitude,
+        center_longitude,
+        block,
+        expires_at,
+        created_at
+      FROM hazard_zones
+      WHERE is_active IS TRUE
+        AND severity = 'CRITICAL'
+        AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
+      ORDER BY created_at DESC, id DESC
+      LIMIT 5;
+    `);
+
+    return result.rows;
+  }
+
+  static async getHydrants() {
+    const map = await this.getSafetyMap();
+    return map.hydrants;
+  }
+
+  static async updateHydrantServiceDates({
+    hydrantId,
+    lastServicedAt,
+    nextServiceDue,
+    userId,
+    req
+  }) {
+    return db.transaction(async client => {
+      const result = await client.query(`
+        UPDATE emergency_resources
+        SET
+          last_inspected_at = $1::date,
+          next_service_due = $2::date,
+          verified_by_user_id = $3,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $4
+          AND LOWER(category) IN (
+            'fire_hydrant',
+            'water_hydrant',
+            'hydrant'
+          )
+        RETURNING
+          id,
+          name,
+          address,
+          block,
+          latitude,
+          longitude,
+          last_inspected_at,
+          next_service_due;
+      `, [lastServicedAt, nextServiceDue, userId, hydrantId]);
+
+      if (result.rowCount === 0) {
+        throw safetyError('Fire hydrant not found.', 404, 'HYDRANT_NOT_FOUND');
+      }
+
+      const updated = result.rows[0];
+      await AuditService.logAction({
+        userId,
+        action: 'HYDRANT_SERVICE_DATES_UPDATED',
+        entityType: 'EMERGENCY_RESOURCES',
+        entityId: updated.id,
+        details: { lastServicedAt, nextServiceDue },
+        req,
+        required: true,
+        client
+      });
+
+      return {
+        ...updated,
+        latitude: Number(updated.latitude),
+        longitude: Number(updated.longitude),
+        last_serviced_at: formatDateOnly(updated.last_inspected_at),
+        next_service_due: formatDateOnly(updated.next_service_due)
+      };
+    });
   }
 
   static async getVerifiedEmergencyResources() {
@@ -205,7 +438,8 @@ class SafetyService {
         longitude,
         operational_hours,
         verification_status,
-        last_inspected_at
+        last_inspected_at,
+        next_service_due
       FROM emergency_resources
       WHERE is_verified IS TRUE
         AND verification_status = 'VERIFIED'
@@ -216,7 +450,9 @@ class SafetyService {
       .map(resource => ({
         ...resource,
         latitude: Number(resource.latitude),
-        longitude: Number(resource.longitude)
+        longitude: Number(resource.longitude),
+        last_serviced_at: formatDateOnly(resource.last_inspected_at),
+        next_service_due: formatDateOnly(resource.next_service_due)
       }))
       .filter(resource =>
         hasValidCoordinates(resource.latitude, resource.longitude)
